@@ -2,17 +2,19 @@
 
 **SourceMediaPlayer** (`org.aisdevlab.SourceMediaPlayer`) by **AisDevLab** is a cross-platform desktop flagship media player built with **C++20**, **Qt 6 (QML)**, **`libmpv`**, and **`FFmpeg`**. It combines MPV-grade playback quality, PotPlayer-class power features, and an Adaptive Cinema Glass UI.
 
-## Current Status — Milestone 1B (Daily-Driver MVP)
+## Current Status — Milestone 2A (PotPlayer-Class Pro Features)
 - **Adaptive Cinema Glass Frameless Window**: Auto-hiding translucent Title Bar + floating HUD pill with native Wayland/X11/Windows/macOS `startSystemMove()` / `startSystemResize()`, Always-on-Top (`T`), and Mini-Player mode (`Ctrl+M`).
 - **GPU-Accelerated Playback**: Direct `libmpv` OpenGL FBO rendering (`QQuickFramebufferObject` + `mpv_render_context`) with deterministic `renderReady` gating and zero-copy hardware decoding.
-- **Smart Auto-Loading Playlist Drawer (`L`)**: Non-blocking `QtConcurrent` folder scanning, natural episode sorting (`QCollator`), instant filter, shuffle, repeat (`Off` / `All` / `1`), and auto-advance.
-- **Pro Daily-Driver Controls**: Chapter ticks & chapter hover tooltips on the seekbar, audio/subtitle track switchers (`A` / `S`), drag-and-drop external subtitles, playback speed (`0.25x–4.0x`), 0–200% volume boost, and Open File / Folder / URL (`yt-dlp`).
-- **`Qt6::Test` + `CTest`**: Unit-tested engine types, controller bounds/gating, natural folder scanning, and async playlist logic.
+- **Async FFmpeg Hover Thumbnails**: Dedicated worker thread + `QQuickAsyncImageProvider` + request coalescing + LRU cache for instant seekbar frame previews.
+- **PotPlayer-Style `Tab` Live Stats HUD**: On-demand live video/audio codec, FPS, bitrate, `hwdec`, pixel format/HDR primaries, dropped frames, A-V sync, and cache telemetry.
+- **Frame Stepping, A–B Loop & Bookmarks**: `.`/`,` frame stepping, `R` / `Shift+A` / `Shift+B` A–B loop with seekbar range highlight, and `B` timestamped bookmarks.
+- **SQLite Auto-Resume & Smart Playlist (`L`)**: Persistent SQLite resume positions + bookmarks, non-blocking `QtConcurrent` folder scanning, natural sorting (`QCollator`), tracks (`A`/`S`), and `yt-dlp` streams (`Ctrl+U`).
+- **`Qt6::Test` + `CTest`**: 5 unit test suites covering engine types, controller clamping/gating, playlist scanning, SQLite persistence, and FFmpeg thumbnail extraction.
 
 ## Tech Stack
 - **Language & Build**: C++20, CMake (3.24+), Ninja
-- **UI**: Qt 6 (Core, Gui, Quick, QuickControls2, OpenGL)
-- **Media Engine**: `libmpv` (plus `FFmpeg` & `SQLite` in upcoming milestones)
+- **UI**: Qt 6 (Core, Concurrent, Gui, Quick, QuickControls2, OpenGL)
+- **Media Engine & Persistence**: `libmpv`, `FFmpeg` (`libavformat`, `libavcodec`, `libavutil`, `libswscale`), and `SQLite3`
 
 ## Building on Ubuntu (24.04 / 26.04)
 

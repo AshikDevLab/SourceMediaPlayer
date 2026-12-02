@@ -24,6 +24,43 @@ constexpr double kMaxVolume = 200.0;
 constexpr double kMinSpeed = 0.25;
 constexpr double kMaxSpeed = 4.0;
 
+QString getMpvString(mpv_handle *handle, const char *name)
+{
+    if (handle == nullptr || name == nullptr) {
+        return {};
+    }
+    char *raw = nullptr;
+    if (mpv_get_property(handle, name, MPV_FORMAT_STRING, &raw) < 0 || raw == nullptr) {
+        return {};
+    }
+    const std::unique_ptr<char, decltype(&mpv_free)> guard(raw, &mpv_free);
+    return QString::fromUtf8(guard.get());
+}
+
+double getMpvDouble(mpv_handle *handle, const char *name, double fallback = 0.0)
+{
+    if (handle == nullptr || name == nullptr) {
+        return fallback;
+    }
+    double val = fallback;
+    if (mpv_get_property(handle, name, MPV_FORMAT_DOUBLE, &val) < 0 || !std::isfinite(val)) {
+        return fallback;
+    }
+    return val;
+}
+
+qint64 getMpvInt(mpv_handle *handle, const char *name, qint64 fallback = 0)
+{
+    if (handle == nullptr || name == nullptr) {
+        return fallback;
+    }
+    std::int64_t val = fallback;
+    if (mpv_get_property(handle, name, MPV_FORMAT_INT64, &val) < 0) {
+        return fallback;
+    }
+    return static_cast<qint64>(val);
+}
+
 QString nodeToString(const mpv_node *node)
 {
     if (node != nullptr && node->format == MPV_FORMAT_STRING && node->u.string != nullptr) {
@@ -147,6 +184,8 @@ MpvController::MpvController(QObject *parent)
     observeMpvProp(m_mpv.get(), "sid", MPV_FORMAT_STRING, static_cast<std::uint64_t>(ObservedProp::Sid));
     observeMpvProp(m_mpv.get(), "chapter-list", MPV_FORMAT_NONE, static_cast<std::uint64_t>(ObservedProp::ChapterList));
     observeMpvProp(m_mpv.get(), "chapter", MPV_FORMAT_INT64, static_cast<std::uint64_t>(ObservedProp::Chapter));
+    observeMpvProp(m_mpv.get(), "ab-loop-a", MPV_FORMAT_DOUBLE, static_cast<std::uint64_t>(ObservedProp::AbLoopA));
+    observeMpvProp(m_mpv.get(), "ab-loop-b", MPV_FORMAT_DOUBLE, static_cast<std::uint64_t>(ObservedProp::AbLoopB));
 
     mpv_set_wakeup_callback(m_mpv.get(), &MpvController::onMpvWakeup, this);
 }
@@ -192,7 +231,25 @@ void MpvController::notifyRenderContextReady()
 {
     m_renderReady = true;
     if (!m_pendingMedia.isEmpty()) {
+        m_needsVideoReinit = false;
         startPlayback(std::exchange(m_pendingMedia, {}));
+        return;
+    }
+
+    if (m_needsVideoReinit && m_hasMedia && m_mpv) {
+        m_needsVideoReinit = false;
+        const QString savedVid = getMpvString(m_mpv.get(), "vid");
+        const QByteArray targetVid = savedVid.isEmpty() ? QByteArrayLiteral("auto") : savedVid.toUtf8();
+        mpv_set_property_string(m_mpv.get(), "vid", "no");
+        mpv_set_property_string(m_mpv.get(), "vid", targetVid.constData());
+    }
+}
+
+void MpvController::notifyRenderContextReleased()
+{
+    m_renderReady = false;
+    if (m_hasMedia) {
+        m_needsVideoReinit = true;
     }
 }
 
@@ -226,6 +283,8 @@ void MpvController::startPlayback(const QString &resolvedSource)
     if (!m_mpv || resolvedSource.isEmpty()) {
         return;
     }
+
+    clearAbLoop();
 
     const QByteArray utf8 = resolvedSource.toUtf8();
     const char *cmd[] = {"loadfile", utf8.constData(), "replace", nullptr};
@@ -470,6 +529,126 @@ void MpvController::previousChapter()
     jumpToChapter(prevIdx);
 }
 
+void MpvController::frameStep()
+{
+    if (!m_mpv || !m_hasMedia) {
+        return;
+    }
+    const char *cmd[] = {"frame-step", nullptr};
+    mpv_command_async(m_mpv.get(), 0, cmd);
+}
+
+void MpvController::frameBackStep()
+{
+    if (!m_mpv || !m_hasMedia) {
+        return;
+    }
+    const char *cmd[] = {"frame-back-step", nullptr};
+    mpv_command_async(m_mpv.get(), 0, cmd);
+}
+
+void MpvController::setAbLoopA()
+{
+    if (!m_mpv || !m_hasMedia) {
+        return;
+    }
+
+    double pos = std::max(0.0, m_position);
+    m_abLoopA = pos;
+    mpv_set_property_async(m_mpv.get(), 0, "ab-loop-a", MPV_FORMAT_DOUBLE, &pos);
+
+    if (m_abLoopB >= 0.0 && m_abLoopB <= m_abLoopA) {
+        m_abLoopB = -1.0;
+        const char *noStr = "no";
+        mpv_set_property_async(m_mpv.get(), 0, "ab-loop-b", MPV_FORMAT_STRING, &noStr);
+    }
+
+    emit abLoopChanged();
+}
+
+void MpvController::setAbLoopB()
+{
+    if (!m_mpv || !m_hasMedia || m_abLoopA < 0.0 || m_position <= m_abLoopA + 0.05) {
+        return;
+    }
+
+    double pos = m_position;
+    m_abLoopB = pos;
+    mpv_set_property_async(m_mpv.get(), 0, "ab-loop-b", MPV_FORMAT_DOUBLE, &pos);
+    emit abLoopChanged();
+}
+
+void MpvController::clearAbLoop()
+{
+    if (!m_mpv) {
+        return;
+    }
+
+    const bool changed = m_abLoopA >= 0.0 || m_abLoopB >= 0.0;
+    m_abLoopA = -1.0;
+    m_abLoopB = -1.0;
+
+    const char *noStr = "no";
+    mpv_set_property_async(m_mpv.get(), 0, "ab-loop-a", MPV_FORMAT_STRING, &noStr);
+    mpv_set_property_async(m_mpv.get(), 0, "ab-loop-b", MPV_FORMAT_STRING, &noStr);
+
+    if (changed) {
+        emit abLoopChanged();
+    }
+}
+
+QString MpvController::cycleAbLoop()
+{
+    if (!m_hasMedia) {
+        return {};
+    }
+
+    if (m_abLoopA < 0.0) {
+        setAbLoopA();
+        return QStringLiteral("Loop A set at %1").arg(formatTime(m_abLoopA));
+    }
+
+    if (m_abLoopB < 0.0) {
+        if (m_position <= m_abLoopA + 0.05) {
+            return QStringLiteral("Move past point A (%1) to set B").arg(formatTime(m_abLoopA));
+        }
+        setAbLoopB();
+        return QStringLiteral("A–B Loop: %1 → %2")
+            .arg(formatTime(m_abLoopA), formatTime(m_abLoopB));
+    }
+
+    clearAbLoop();
+    return QStringLiteral("A–B Loop cleared");
+}
+
+QVariantMap MpvController::queryPlaybackStats() const
+{
+    QVariantMap stats;
+    if (!m_mpv || !m_hasMedia) {
+        return stats;
+    }
+
+    stats.insert(QStringLiteral("fileFormat"), getMpvString(m_mpv.get(), "file-format"));
+    stats.insert(QStringLiteral("videoCodec"), getMpvString(m_mpv.get(), "video-codec"));
+    stats.insert(QStringLiteral("videoWidth"), getMpvInt(m_mpv.get(), "video-params/w"));
+    stats.insert(QStringLiteral("videoHeight"), getMpvInt(m_mpv.get(), "video-params/h"));
+    stats.insert(QStringLiteral("videoFps"), getMpvDouble(m_mpv.get(), "estimated-vf-fps"));
+    stats.insert(QStringLiteral("containerFps"), getMpvDouble(m_mpv.get(), "container-fps"));
+    stats.insert(QStringLiteral("videoBitrateKbps"), getMpvDouble(m_mpv.get(), "video-bitrate") / 1000.0);
+    stats.insert(QStringLiteral("hwdecCurrent"), getMpvString(m_mpv.get(), "hwdec-current"));
+    stats.insert(QStringLiteral("pixelFormat"), getMpvString(m_mpv.get(), "video-params/pixelformat"));
+    stats.insert(QStringLiteral("colorPrimaries"), getMpvString(m_mpv.get(), "video-params/primaries"));
+    stats.insert(QStringLiteral("colorTransfer"), getMpvString(m_mpv.get(), "video-params/gamma"));
+    stats.insert(QStringLiteral("droppedFrames"), getMpvInt(m_mpv.get(), "frame-drop-count"));
+    stats.insert(QStringLiteral("audioCodec"), getMpvString(m_mpv.get(), "audio-codec-name"));
+    stats.insert(QStringLiteral("audioChannels"), getMpvString(m_mpv.get(), "audio-params/channels"));
+    stats.insert(QStringLiteral("audioSampleRate"), getMpvInt(m_mpv.get(), "audio-params/samplerate"));
+    stats.insert(QStringLiteral("audioBitrateKbps"), getMpvDouble(m_mpv.get(), "audio-bitrate") / 1000.0);
+    stats.insert(QStringLiteral("cacheDuration"), getMpvDouble(m_mpv.get(), "demuxer-cache-duration"));
+    stats.insert(QStringLiteral("avSyncMs"), getMpvDouble(m_mpv.get(), "avsync") * 1000.0);
+    return stats;
+}
+
 QString MpvController::chapterTitleAt(double seconds) const
 {
     if (m_chapters.isEmpty() || !std::isfinite(seconds)) {
@@ -568,6 +747,12 @@ void MpvController::handlePropertyChange(const mpv_event_property *prop, std::ui
         } else if (propId == ObservedProp::Chapter && m_currentChapter != -1) {
             m_currentChapter = -1;
             emit currentChapterChanged();
+        } else if (propId == ObservedProp::AbLoopA && m_abLoopA >= 0.0) {
+            m_abLoopA = -1.0;
+            emit abLoopChanged();
+        } else if (propId == ObservedProp::AbLoopB && m_abLoopB >= 0.0) {
+            m_abLoopB = -1.0;
+            emit abLoopChanged();
         } else if (propId == ObservedProp::Aid && m_activeAudioId != 0) {
             m_activeAudioId = 0;
             emit activeTracksChanged();
@@ -711,6 +896,24 @@ void MpvController::handlePropertyChange(const mpv_event_property *prop, std::ui
         }
         break;
     }
+    case ObservedProp::AbLoopA: {
+        const double val = *static_cast<const double *>(prop->data);
+        const double normalized = (std::isfinite(val) && val >= 0.0) ? val : -1.0;
+        if (!qFuzzyCompare(2.0 + m_abLoopA, 2.0 + normalized)) {
+            m_abLoopA = normalized;
+            emit abLoopChanged();
+        }
+        break;
+    }
+    case ObservedProp::AbLoopB: {
+        const double val = *static_cast<const double *>(prop->data);
+        const double normalized = (std::isfinite(val) && val >= 0.0) ? val : -1.0;
+        if (!qFuzzyCompare(2.0 + m_abLoopB, 2.0 + normalized)) {
+            m_abLoopB = normalized;
+            emit abLoopChanged();
+        }
+        break;
+    }
     }
 }
 
@@ -839,6 +1042,8 @@ void MpvController::updateHasMedia()
             m_activeSubtitleId = 0;
             m_chapters.clear();
             m_currentChapter = -1;
+            m_abLoopA = -1.0;
+            m_abLoopB = -1.0;
             emit positionChanged();
             emit durationChanged();
             emit eofReachedChanged();
@@ -846,6 +1051,7 @@ void MpvController::updateHasMedia()
             emit activeTracksChanged();
             emit chaptersChanged();
             emit currentChapterChanged();
+            emit abLoopChanged();
         }
         emit hasMediaChanged();
     }

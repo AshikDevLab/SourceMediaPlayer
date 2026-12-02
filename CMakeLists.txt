@@ -23,6 +23,16 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS
 )
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(MPV REQUIRED IMPORTED_TARGET mpv)
+pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET
+    libavformat
+    libavcodec
+    libavutil
+    libswscale
+)
+pkg_check_modules(SQLITE3 REQUIRED IMPORTED_TARGET sqlite3)
+if(UNIX AND NOT APPLE)
+    pkg_check_modules(X11 IMPORTED_TARGET x11)
+endif()
 
 qt_standard_project_setup(REQUIRES 6.5)
 
@@ -61,6 +71,8 @@ add_library(smp_library STATIC
     src/library/MediaScanner.cpp
     src/library/PlaylistModel.hpp
     src/library/PlaylistModel.cpp
+    src/library/HistoryStore.hpp
+    src/library/HistoryStore.cpp
 )
 
 target_include_directories(smp_library PUBLIC
@@ -70,12 +82,37 @@ target_include_directories(smp_library PUBLIC
 target_link_libraries(smp_library PUBLIC
     Qt6::Core
     Qt6::Concurrent
+    PRIVATE
+    PkgConfig::SQLITE3
 )
 
 smp_enable_strict_warnings(smp_library)
 
+add_library(smp_media STATIC
+    src/media/FfmpegTypes.hpp
+    src/media/ThumbnailExtractor.hpp
+    src/media/ThumbnailExtractor.cpp
+    src/media/ThumbnailProvider.hpp
+    src/media/ThumbnailProvider.cpp
+)
+
+target_include_directories(smp_media PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+target_link_libraries(smp_media PUBLIC
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Quick
+    PkgConfig::FFMPEG
+)
+
+smp_enable_strict_warnings(smp_media)
+
 qt_add_executable(sourcemediaplayer
     src/main.cpp
+    src/app/WindowController.hpp
+    src/app/WindowController.cpp
 )
 
 set_source_files_properties(qml/Theme.qml PROPERTIES
@@ -84,10 +121,27 @@ set_source_files_properties(qml/Theme.qml PROPERTIES
 )
 set_source_files_properties(qml/Main.qml PROPERTIES QT_RESOURCE_ALIAS Main.qml)
 set_source_files_properties(qml/controls/HudButton.qml PROPERTIES QT_RESOURCE_ALIAS HudButton.qml)
+set_source_files_properties(qml/controls/IconButton.qml PROPERTIES QT_RESOURCE_ALIAS IconButton.qml)
 set_source_files_properties(qml/controls/TitleBar.qml PROPERTIES QT_RESOURCE_ALIAS TitleBar.qml)
 set_source_files_properties(qml/controls/PlayerHud.qml PROPERTIES QT_RESOURCE_ALIAS PlayerHud.qml)
 set_source_files_properties(qml/panels/PlaylistDrawer.qml PROPERTIES QT_RESOURCE_ALIAS PlaylistDrawer.qml)
 set_source_files_properties(qml/overlays/OpenUrlDialog.qml PROPERTIES QT_RESOURCE_ALIAS OpenUrlDialog.qml)
+set_source_files_properties(qml/overlays/StatsHud.qml PROPERTIES QT_RESOURCE_ALIAS StatsHud.qml)
+
+set(SMP_ICON_NAMES
+    play pause prev next
+    volume-high volume-low volume-mute
+    subtitles audio loop bookmark stats playlist folder-open
+    fullscreen fullscreen-exit
+    pin mini minimize maximize restore close
+    shuffle repeat trash
+)
+set(SMP_ICON_FILES "")
+foreach(icon_name IN LISTS SMP_ICON_NAMES)
+    set(icon_path "resources/icons/${icon_name}.svg")
+    set_source_files_properties(${icon_path} PROPERTIES QT_RESOURCE_ALIAS "icons/${icon_name}.svg")
+    list(APPEND SMP_ICON_FILES ${icon_path})
+endforeach()
 
 qt_add_qml_module(sourcemediaplayer
     URI SourceMediaPlayer
@@ -96,10 +150,14 @@ qt_add_qml_module(sourcemediaplayer
         qml/Theme.qml
         qml/Main.qml
         qml/controls/HudButton.qml
+        qml/controls/IconButton.qml
         qml/controls/TitleBar.qml
         qml/controls/PlayerHud.qml
         qml/panels/PlaylistDrawer.qml
         qml/overlays/OpenUrlDialog.qml
+        qml/overlays/StatsHud.qml
+    RESOURCES
+        ${SMP_ICON_FILES}
 )
 
 target_compile_definitions(sourcemediaplayer PRIVATE
@@ -113,8 +171,14 @@ target_compile_definitions(sourcemediaplayer PRIVATE
 target_link_libraries(sourcemediaplayer PRIVATE
     smp_engine
     smp_library
+    smp_media
     Qt6::QuickControls2
 )
+
+if(X11_FOUND)
+    target_compile_definitions(sourcemediaplayer PRIVATE SMP_HAS_X11=1)
+    target_link_libraries(sourcemediaplayer PRIVATE PkgConfig::X11)
+endif()
 
 smp_enable_strict_warnings(sourcemediaplayer)
 
@@ -152,3 +216,23 @@ target_link_libraries(test_playlist_model PRIVATE
 )
 smp_enable_strict_warnings(test_playlist_model)
 add_test(NAME test_playlist_model COMMAND test_playlist_model)
+
+add_executable(test_history_store
+    tests/test_history_store.cpp
+)
+target_link_libraries(test_history_store PRIVATE
+    smp_library
+    Qt6::Test
+)
+smp_enable_strict_warnings(test_history_store)
+add_test(NAME test_history_store COMMAND test_history_store)
+
+add_executable(test_thumbnail_extractor
+    tests/test_thumbnail_extractor.cpp
+)
+target_link_libraries(test_thumbnail_extractor PRIVATE
+    smp_media
+    Qt6::Test
+)
+smp_enable_strict_warnings(test_thumbnail_extractor)
+add_test(NAME test_thumbnail_extractor COMMAND test_thumbnail_extractor)

@@ -1,7 +1,11 @@
+#include "app/WindowController.hpp"
 #include "engine/MpvController.hpp"
 #include "engine/VideoSurface.hpp"
+#include "library/HistoryStore.hpp"
 #include "library/PlaylistModel.hpp"
+#include "media/ThumbnailProvider.hpp"
 
+#include <QCommandLineOption>
 #include <QCommandLineParser>
 #include <QCoreApplication>
 #include <QGuiApplication>
@@ -10,13 +14,31 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QSGRendererInterface>
+#include <QStandardPaths>
 #include <QVariant>
 #include <QtQml>
 
 #include <clocale>
+#include <cstring>
 
 int main(int argc, char *argv[])
 {
+#if defined(Q_OS_LINUX)
+    bool forceWayland = false;
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--wayland") == 0) {
+            forceWayland = true;
+            break;
+        }
+    }
+    if (!forceWayland && qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")
+        && !qEnvironmentVariableIsEmpty("DISPLAY")) {
+        // Default to XWayland/xcb on Linux desktops with DISPLAY so native
+        // Always-on-Top (Pin / Mini-Player) works cleanly like VLC.
+        qputenv("QT_QPA_PLATFORM", "xcb");
+    }
+#endif
+
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
@@ -36,6 +58,10 @@ int main(int argc, char *argv[])
         QStringLiteral("SourceMediaPlayer — Cross-platform flagship media player"));
     parser.addHelpOption();
     parser.addVersionOption();
+    const QCommandLineOption waylandOption(
+        QStringLiteral("wayland"),
+        QStringLiteral("Use native Wayland QPA backend instead of XWayland."));
+    parser.addOption(waylandOption);
     parser.addPositionalArgument(
         QStringLiteral("media"),
         QStringLiteral("Optional media file path or URL to open on launch."),
@@ -55,11 +81,27 @@ int main(int argc, char *argv[])
         0,
         "PlaylistModel",
         QStringLiteral("PlaylistModel is owned by the application."));
+    qmlRegisterUncreatableType<smp::HistoryStore>(
+        "SourceMediaPlayer",
+        1,
+        0,
+        "HistoryStore",
+        QStringLiteral("HistoryStore is owned by the application."));
+    qmlRegisterUncreatableType<smp::WindowController>(
+        "SourceMediaPlayer",
+        1,
+        0,
+        "WindowController",
+        QStringLiteral("WindowController is owned by the application."));
 
     // Declare controller before engine so QML/VideoSurface/mpv_render_context
     // are destroyed before MpvController tears down mpv_handle.
     smp::MpvController mpvController;
     smp::PlaylistModel playlistModel;
+    const QString dbPath =
+        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/history.db");
+    smp::HistoryStore historyStore(dbPath);
+    smp::WindowController windowController;
 
     QObject::connect(
         &playlistModel,
@@ -68,9 +110,12 @@ int main(int argc, char *argv[])
         &smp::MpvController::openMedia);
 
     QQmlApplicationEngine engine;
+    engine.addImageProvider(QStringLiteral("thumbnails"), new smp::ThumbnailProvider());
     engine.setInitialProperties({
         {QStringLiteral("mpvController"), QVariant::fromValue(&mpvController)},
-        {QStringLiteral("playlistModel"), QVariant::fromValue(&playlistModel)}
+        {QStringLiteral("playlistModel"), QVariant::fromValue(&playlistModel)},
+        {QStringLiteral("historyStore"), QVariant::fromValue(&historyStore)},
+        {QStringLiteral("windowController"), QVariant::fromValue(&windowController)}
     });
 
     QObject::connect(

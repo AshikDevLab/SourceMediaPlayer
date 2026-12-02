@@ -17,7 +17,7 @@ Rectangle {
     width: Math.min(340, parent ? parent.width - Theme.spaceLg * 2 : 340)
     radius: Theme.radiusPill
     color: Theme.drawerGlass
-    border.color: Theme.borderSubtle
+    border.color: Theme.borderGlass
     border.width: 1
     visible: x < (parent ? parent.width + 8 : 9999)
 
@@ -46,10 +46,10 @@ Rectangle {
         anchors.margins: Theme.spaceMd
         spacing: Theme.spaceSm
 
-        // Drawer header
+        // Drawer header with crisp ghost icon buttons
         RowLayout {
             Layout.fillWidth: true
-            spacing: Theme.spaceXs
+            spacing: 2
 
             Label {
                 Layout.fillWidth: true
@@ -61,51 +61,64 @@ Rectangle {
 
             Label {
                 visible: drawer.playlistModel.scanning
+                Layout.rightMargin: 4
                 text: "Scanning…"
                 color: Theme.accentHover
                 font.pixelSize: 11
             }
 
-            HudButton {
-                text: "Shuf"
-                compact: true
+            IconButton {
+                iconName: "shuffle"
+                buttonSize: 28
+                iconSize: 15
                 active: drawer.playlistModel.shuffle
                 toolTipText: "Toggle Shuffle"
                 onClicked: drawer.playlistModel.toggleShuffle()
             }
 
-            HudButton {
-                text: {
+            IconButton {
+                iconName: "repeat"
+                buttonSize: 28
+                iconSize: 15
+                active: drawer.playlistModel.repeatMode !== PlaylistModel.RepeatOff
+                badgeText: {
                     switch (drawer.playlistModel.repeatMode) {
-                    case PlaylistModel.RepeatOne: return "Rep 1"
-                    case PlaylistModel.RepeatAll: return "Rep All"
-                    default: return "Rep Off"
+                    case PlaylistModel.RepeatOne: return "1"
+                    case PlaylistModel.RepeatAll: return "∞"
+                    default: return ""
                     }
                 }
-                compact: true
-                active: drawer.playlistModel.repeatMode !== PlaylistModel.RepeatOff
-                toolTipText: "Cycle Repeat Mode"
+                toolTipText: {
+                    switch (drawer.playlistModel.repeatMode) {
+                    case PlaylistModel.RepeatOne: return "Repeat: Current"
+                    case PlaylistModel.RepeatAll: return "Repeat: All"
+                    default: return "Repeat: Off"
+                    }
+                }
                 onClicked: drawer.playlistModel.cycleRepeatMode()
             }
 
-            HudButton {
-                text: "+"
-                compact: true
+            IconButton {
+                iconName: "folder-open"
+                buttonSize: 28
+                iconSize: 15
                 toolTipText: "Open Folder"
                 onClicked: drawer.openFolderRequested()
             }
 
-            HudButton {
-                text: "Clear"
-                compact: true
+            IconButton {
+                iconName: "trash"
+                buttonSize: 28
+                iconSize: 15
                 enabled: drawer.playlistModel.count > 0
                 toolTipText: "Clear Playlist"
                 onClicked: drawer.playlistModel.clear()
             }
 
-            HudButton {
-                text: "✕"
-                compact: true
+            IconButton {
+                iconName: "close"
+                buttonSize: 28
+                iconSize: 15
                 toolTipText: "Close Drawer (L)"
                 onClicked: drawer.closeRequested()
             }
@@ -172,7 +185,7 @@ Rectangle {
                 radius: 8
                 color: {
                     if (isCurrent) return Theme.activePill
-                    if (rowHover.hovered) return Theme.surfaceHover
+                    if (rowHover.hovered) return Theme.ghostHover
                     return "transparent"
                 }
                 border.width: isCurrent ? 1 : 0
@@ -215,10 +228,11 @@ Rectangle {
                         elide: Text.ElideRight
                     }
 
-                    HudButton {
+                    IconButton {
                         visible: rowHover.hovered
-                        text: "✕"
-                        compact: true
+                        iconName: "close"
+                        buttonSize: 24
+                        iconSize: 13
                         dangerHover: true
                         toolTipText: "Remove from playlist"
                         onClicked: drawer.playlistModel.removeAt(rowItem.itemIndex)
@@ -227,7 +241,7 @@ Rectangle {
 
                 MouseArea {
                     anchors.fill: parent
-                    anchors.rightMargin: rowHover.hovered ? 34 : 0
+                    anchors.rightMargin: rowHover.hovered ? 32 : 0
                     cursorShape: Qt.PointingHandCursor
                     onClicked: drawer.playlistModel.playIndex(rowItem.itemIndex)
                 }

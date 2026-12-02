@@ -3,14 +3,22 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import SourceMediaPlayer
 
-Rectangle {
+Item {
     id: hud
 
     required property MpvController mpvController
     required property PlaylistModel playlistModel
+    required property HistoryStore historyStore
     required property bool playlistOpen
+    required property bool statsOpen
     required property bool miniMode
     required property bool isFullscreen
+    required property var currentBookmarks
+
+    readonly property bool isLocalMedia: hud.mpvController.currentPath.length > 0
+        && !hud.mpvController.currentPath.startsWith("http")
+        && !hud.mpvController.currentPath.startsWith("rtsp")
+        && !hud.mpvController.currentPath.startsWith("rtmp")
 
     readonly property bool interacting: hudHoverHandler.hovered
         || seekSlider.pressed
@@ -18,6 +26,7 @@ Rectangle {
         || speedPopup.visible
         || audioPopup.visible
         || subPopup.visible
+        || bmkPopup.visible
         || openPopup.visible
 
     signal openFileRequested()
@@ -25,471 +34,752 @@ Rectangle {
     signal openUrlRequested()
     signal openSubtitleRequested()
     signal togglePlaylistRequested()
+    signal toggleStatsRequested()
+    signal abLoopCycleRequested()
+    signal addBookmarkRequested()
     signal toggleFullscreenRequested()
     signal exitMiniModeRequested()
     signal hoverActivity()
 
-    implicitHeight: miniMode ? 76 : 92
-    radius: Theme.radiusPill
-    color: Theme.surfaceGlass
-    border.color: Theme.borderSubtle
-    border.width: 1
+    implicitHeight: (miniMode ? 88 : 106)
 
-    HoverHandler {
-        id: hudHoverHandler
-        onHoveredChanged: hud.hoverActivity()
+    // Soft cinema bottom vignette behind the floating glass pill
+    Rectangle {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: parent.height + 36
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: "transparent" }
+            GradientStop { position: 0.45; color: "#7006080D" }
+            GradientStop { position: 1.0; color: Theme.vignetteBottom }
+        }
     }
 
-    ColumnLayout {
-        anchors.fill: parent
-        anchors.leftMargin: Theme.spaceLg
-        anchors.rightMargin: Theme.spaceLg
-        anchors.topMargin: Theme.spaceSm
-        anchors.bottomMargin: Theme.spaceSm
-        spacing: 4
+    Rectangle {
+        id: glassPill
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.leftMargin: hud.miniMode ? Theme.spaceSm : Theme.spaceLg
+        anchors.rightMargin: hud.miniMode ? Theme.spaceSm : Theme.spaceLg
+        anchors.bottomMargin: hud.miniMode ? Theme.spaceSm : Theme.spaceMd
+        height: hud.miniMode ? 76 : 86
+        radius: Theme.radiusPill
+        color: Theme.hudGlass
+        border.color: Theme.borderGlass
+        border.width: 1
 
-        // Precision seekbar with chapter markers & hover tooltip
-        Item {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 26
-
-            Slider {
-                id: seekSlider
-                anchors.fill: parent
-                focusPolicy: Qt.NoFocus
-                enabled: hud.mpvController.duration > 0.0
-                from: 0.0
-                to: Math.max(1.0, hud.mpvController.duration)
-
-                Binding {
-                    target: seekSlider
-                    property: "value"
-                    value: hud.mpvController.position
-                    when: !seekSlider.pressed
-                }
-
-                onMoved: hud.mpvController.seekAbsolute(value)
-
-                background: Rectangle {
-                    id: seekTrack
-                    x: seekSlider.leftPadding
-                    y: seekSlider.topPadding + seekSlider.availableHeight / 2 - height / 2
-                    width: seekSlider.availableWidth
-                    height: seekHoverArea.containsMouse || seekSlider.pressed ? 6 : 4
-                    radius: height / 2
-                    color: Theme.trackBackground
-
-                    Behavior on height { NumberAnimation { duration: Theme.animFast } }
-
-                    Rectangle {
-                        width: seekSlider.visualPosition * parent.width
-                        height: parent.height
-                        radius: parent.radius
-                        color: Theme.accent
-                    }
-
-                    // Chapter markers
-                    Repeater {
-                        model: hud.mpvController.duration > 0.0 ? hud.mpvController.chapters : []
-
-                        delegate: Rectangle {
-                            required property var modelData
-                            readonly property real ratio: Math.max(
-                                0.0,
-                                Math.min(1.0, modelData.time / hud.mpvController.duration))
-                            visible: ratio > 0.002 && ratio < 0.998
-                            x: ratio * seekTrack.width - 1
-                            y: -2
-                            width: 2
-                            height: seekTrack.height + 4
-                            radius: 1
-                            color: Theme.chapterTick
-                        }
-                    }
-                }
-
-                handle: Rectangle {
-                    x: seekSlider.leftPadding + seekSlider.visualPosition * (seekSlider.availableWidth - width)
-                    y: seekSlider.topPadding + seekSlider.availableHeight / 2 - height / 2
-                    width: seekHoverArea.containsMouse || seekSlider.pressed ? 14 : 10
-                    height: width
-                    radius: width / 2
-                    color: Theme.textPrimary
-                    visible: seekSlider.enabled
-
-                    Behavior on width { NumberAnimation { duration: Theme.animFast } }
-                }
-            }
-
-            MouseArea {
-                id: seekHoverArea
-                anchors.fill: parent
-                acceptedButtons: Qt.NoButton
-                hoverEnabled: true
-
-                property real hoverRatio: width > 0 ? Math.max(0.0, Math.min(1.0, mouseX / width)) : 0.0
-                property real hoverSeconds: hoverRatio * hud.mpvController.duration
-                property string hoverChapter: hud.mpvController.chapterTitleAt(hoverSeconds)
-            }
-
-            Rectangle {
-                visible: seekHoverArea.containsMouse && hud.mpvController.duration > 0.0
-                x: Math.max(0, Math.min(parent.width - width, seekHoverArea.mouseX - width / 2))
-                y: -34
-                width: hoverTimeLabel.implicitWidth + 18
-                height: 26
-                radius: 7
-                color: Theme.popupGlass
-                border.color: Theme.borderSubtle
-                border.width: 1
-
-                Label {
-                    id: hoverTimeLabel
-                    anchors.centerIn: parent
-                    text: seekHoverArea.hoverChapter.length > 0
-                          ? seekHoverArea.hoverChapter + "  •  " + hud.mpvController.formatSeconds(seekHoverArea.hoverSeconds)
-                          : hud.mpvController.formatSeconds(seekHoverArea.hoverSeconds)
-                    color: Theme.textPrimary
-                    font.pixelSize: 11
-                }
-            }
+        HoverHandler {
+            id: hudHoverHandler
+            onHoveredChanged: hud.hoverActivity()
         }
 
-        // Transport & Pro Controls Row
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: Theme.spaceXs
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.leftMargin: hud.miniMode ? Theme.spaceMd : Theme.spaceLg
+            anchors.rightMargin: hud.miniMode ? Theme.spaceMd : Theme.spaceLg
+            anchors.topMargin: 8
+            anchors.bottomMargin: 8
+            spacing: 4
 
-            HudButton {
-                text: "Prev"
-                compact: hud.miniMode
-                enabled: hud.playlistModel.count > 1
-                toolTipText: "Previous Item (PgUp)"
-                onClicked: hud.playlistModel.previous()
-            }
+            // Precision seekbar with A-B loop range, bookmarks, chapter ticks & FFmpeg preview
+            Item {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 22
 
-            HudButton {
-                text: hud.mpvController.paused ? "Play" : "Pause"
-                accented: true
-                compact: hud.miniMode
-                enabled: hud.mpvController.hasMedia
-                toolTipText: "Play / Pause (Space)"
-                onClicked: hud.mpvController.togglePlayPause()
-            }
+                Slider {
+                    id: seekSlider
+                    anchors.fill: parent
+                    focusPolicy: Qt.NoFocus
+                    enabled: hud.mpvController.duration > 0.0
+                    from: 0.0
+                    to: Math.max(1.0, hud.mpvController.duration)
 
-            HudButton {
-                text: "Next"
-                compact: hud.miniMode
-                enabled: hud.playlistModel.count > 1
-                toolTipText: "Next Item (PgDn)"
-                onClicked: hud.playlistModel.next(false)
-            }
+                    Binding {
+                        target: seekSlider
+                        property: "value"
+                        value: hud.mpvController.position
+                        when: !seekSlider.pressed
+                    }
 
-            HudButton {
-                visible: !hud.miniMode
-                text: "Stop"
-                enabled: hud.mpvController.hasMedia
-                toolTipText: "Stop"
-                onClicked: hud.mpvController.stop()
-            }
-
-            Label {
-                Layout.leftMargin: Theme.spaceXs
-                text: hud.mpvController.formattedPosition + " / " + hud.mpvController.formattedDuration
-                color: Theme.textPrimary
-                font.pixelSize: 12
-                font.family: "monospace"
-            }
-
-            Item { Layout.fillWidth: true }
-
-            // Speed menu
-            HudButton {
-                id: speedBtn
-                visible: !hud.miniMode
-                text: hud.mpvController.speed.toFixed(2).replace(/\.?0+$/, "") + "x"
-                active: Math.abs(hud.mpvController.speed - 1.0) > 0.01
-                toolTipText: "Playback Speed ([ / ] / Backspace)"
-                onClicked: speedPopup.visible ? speedPopup.close() : speedPopup.open()
-
-                Popup {
-                    id: speedPopup
-                    x: parent.width / 2 - width / 2
-                    y: -height - 10
-                    width: 120
-                    padding: 6
-                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+                    onMoved: hud.mpvController.seekAbsolute(value)
 
                     background: Rectangle {
-                        radius: Theme.radiusControl
-                        color: Theme.popupGlass
-                        border.color: Theme.borderSubtle
-                        border.width: 1
-                    }
+                        id: seekTrack
+                        x: seekSlider.leftPadding
+                        y: seekSlider.topPadding + seekSlider.availableHeight / 2 - height / 2
+                        width: seekSlider.availableWidth
+                        height: seekHoverArea.containsMouse || seekSlider.pressed ? 6 : 3
+                        radius: height / 2
+                        color: Theme.trackBackground
 
-                    contentItem: ColumnLayout {
-                        spacing: 3
-                        Repeater {
-                            model: [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0]
-                            delegate: MenuOptionItem {
-                                required property real modelData
-                                Layout.fillWidth: true
-                                text: modelData + "x"
-                                selected: Math.abs(hud.mpvController.speed - modelData) < 0.02
-                                onClicked: {
-                                    hud.mpvController.setSpeed(modelData)
-                                    speedPopup.close()
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Audio tracks menu
-            HudButton {
-                id: audioBtn
-                visible: !hud.miniMode
-                text: "Audio"
-                enabled: hud.mpvController.hasMedia
-                toolTipText: "Audio Track (A)"
-                onClicked: audioPopup.visible ? audioPopup.close() : audioPopup.open()
-
-                Popup {
-                    id: audioPopup
-                    x: parent.width / 2 - width / 2
-                    y: -height - 10
-                    width: 240
-                    padding: 6
-                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-
-                    background: Rectangle {
-                        radius: Theme.radiusControl
-                        color: Theme.popupGlass
-                        border.color: Theme.borderSubtle
-                        border.width: 1
-                    }
-
-                    contentItem: ColumnLayout {
-                        spacing: 3
-                        Label {
-                            visible: hud.mpvController.audioTracks.length === 0
-                            Layout.fillWidth: true
-                            padding: 8
-                            text: "No audio tracks"
-                            color: Theme.textSecondary
-                            font.pixelSize: 12
-                        }
-                        Repeater {
-                            model: hud.mpvController.audioTracks
-                            delegate: MenuOptionItem {
-                                required property var modelData
-                                Layout.fillWidth: true
-                                text: modelData.title
-                                selected: hud.mpvController.activeAudioId === modelData.id
-                                onClicked: {
-                                    hud.mpvController.setAudioTrack(modelData.id)
-                                    audioPopup.close()
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Subtitle tracks menu
-            HudButton {
-                id: subBtn
-                visible: !hud.miniMode
-                text: "Sub"
-                active: hud.mpvController.activeSubtitleId > 0
-                enabled: hud.mpvController.hasMedia
-                toolTipText: "Subtitles (S)"
-                onClicked: subPopup.visible ? subPopup.close() : subPopup.open()
-
-                Popup {
-                    id: subPopup
-                    x: parent.width / 2 - width / 2
-                    y: -height - 10
-                    width: 250
-                    padding: 6
-                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-
-                    background: Rectangle {
-                        radius: Theme.radiusControl
-                        color: Theme.popupGlass
-                        border.color: Theme.borderSubtle
-                        border.width: 1
-                    }
-
-                    contentItem: ColumnLayout {
-                        spacing: 3
-
-                        MenuOptionItem {
-                            Layout.fillWidth: true
-                            text: "Off"
-                            selected: hud.mpvController.activeSubtitleId === 0
-                            onClicked: {
-                                hud.mpvController.setSubtitleTrack(0)
-                                subPopup.close()
-                            }
-                        }
-
-                        Repeater {
-                            model: hud.mpvController.subtitleTracks
-                            delegate: MenuOptionItem {
-                                required property var modelData
-                                Layout.fillWidth: true
-                                text: modelData.title
-                                selected: hud.mpvController.activeSubtitleId === modelData.id
-                                onClicked: {
-                                    hud.mpvController.setSubtitleTrack(modelData.id)
-                                    subPopup.close()
-                                }
-                            }
-                        }
+                        Behavior on height { NumberAnimation { duration: Theme.animFast } }
 
                         Rectangle {
-                            Layout.fillWidth: true
-                            Layout.topMargin: 2
-                            Layout.bottomMargin: 2
-                            height: 1
-                            color: Theme.borderSubtle
+                            width: seekSlider.visualPosition * parent.width
+                            height: parent.height
+                            radius: parent.radius
+                            color: Theme.accent
                         }
 
-                        MenuOptionItem {
-                            Layout.fillWidth: true
-                            text: "Load External Subtitle…"
-                            selected: false
-                            onClicked: {
-                                subPopup.close()
-                                hud.openSubtitleRequested()
+                        // Active A-B Loop segment highlight
+                        Rectangle {
+                            readonly property real dur: hud.mpvController.duration
+                            readonly property real aRatio: dur > 0 && hud.mpvController.abLoopA >= 0
+                                ? Math.max(0.0, Math.min(1.0, hud.mpvController.abLoopA / dur))
+                                : 0.0
+                            readonly property real bRatio: dur > 0 && hud.mpvController.abLoopB > hud.mpvController.abLoopA
+                                ? Math.max(0.0, Math.min(1.0, hud.mpvController.abLoopB / dur))
+                                : aRatio
+                            visible: hud.mpvController.abLoopActive && dur > 0
+                            x: aRatio * seekTrack.width
+                            width: Math.max(2, (bRatio - aRatio) * seekTrack.width)
+                            height: parent.height
+                            radius: parent.radius
+                            color: Theme.boostWarning
+                            opacity: 0.9
+                        }
+
+                        // Point A marker
+                        Rectangle {
+                            readonly property real dur: hud.mpvController.duration
+                            visible: dur > 0 && hud.mpvController.abLoopA >= 0
+                            x: Math.max(0, Math.min(seekTrack.width - width, (hud.mpvController.abLoopA / dur) * seekTrack.width - 1))
+                            y: -3
+                            width: 3
+                            height: seekTrack.height + 6
+                            radius: 1.5
+                            color: Theme.boostWarning
+                        }
+
+                        // Bookmark markers
+                        Repeater {
+                            model: hud.mpvController.duration > 0.0 ? hud.currentBookmarks : []
+
+                            delegate: Rectangle {
+                                required property var modelData
+                                readonly property real ratio: Math.max(
+                                    0.0,
+                                    Math.min(1.0, modelData.position / hud.mpvController.duration))
+                                x: ratio * seekTrack.width - 3
+                                y: seekTrack.height / 2 - 3
+                                width: 6
+                                height: 6
+                                radius: 3
+                                color: Theme.badgeEmerald
                             }
+                        }
+
+                        // Chapter markers
+                        Repeater {
+                            model: hud.mpvController.duration > 0.0 ? hud.mpvController.chapters : []
+
+                            delegate: Rectangle {
+                                required property var modelData
+                                readonly property real ratio: Math.max(
+                                    0.0,
+                                    Math.min(1.0, modelData.time / hud.mpvController.duration))
+                                visible: ratio > 0.002 && ratio < 0.998
+                                x: ratio * seekTrack.width - 1
+                                y: -2
+                                width: 2
+                                height: seekTrack.height + 4
+                                radius: 1
+                                color: Theme.chapterTick
+                            }
+                        }
+                    }
+
+                    handle: Rectangle {
+                        x: seekSlider.leftPadding + seekSlider.visualPosition * (seekSlider.availableWidth - width)
+                        y: seekSlider.topPadding + seekSlider.availableHeight / 2 - height / 2
+                        width: 12
+                        height: 12
+                        radius: 6
+                        color: "#FFFFFF"
+                        visible: seekSlider.enabled
+                        scale: seekHoverArea.containsMouse || seekSlider.pressed ? 1.0 : 0.0
+                        opacity: seekHoverArea.containsMouse || seekSlider.pressed ? 1.0 : 0.0
+
+                        Behavior on scale { NumberAnimation { duration: Theme.animFast } }
+                        Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
+                    }
+                }
+
+                MouseArea {
+                    id: seekHoverArea
+                    anchors.fill: parent
+                    acceptedButtons: Qt.NoButton
+                    hoverEnabled: true
+
+                    property real hoverRatio: width > 0 ? Math.max(0.0, Math.min(1.0, mouseX / width)) : 0.0
+                    property real hoverSeconds: hoverRatio * hud.mpvController.duration
+                    property int bucketSeconds: Math.floor(hoverSeconds / 2.0) * 2
+                    property string hoverChapter: hud.mpvController.chapterTitleAt(hoverSeconds)
+                }
+
+                Rectangle {
+                    id: hoverPreviewCard
+                    readonly property bool showThumb: hud.isLocalMedia && !hud.miniMode && thumbImage.status === Image.Ready
+                    visible: seekHoverArea.containsMouse && hud.mpvController.duration > 0.0
+                    x: Math.max(0, Math.min(parent.width - width, seekHoverArea.mouseX - width / 2))
+                    y: -height - 12
+                    width: showThumb ? 218 : (hoverTimeLabel.implicitWidth + 20)
+                    height: previewCol.implicitHeight + (showThumb ? 12 : 8)
+                    radius: 10
+                    color: Theme.popupGlass
+                    border.color: Theme.borderSubtle
+                    border.width: 1
+
+                    ColumnLayout {
+                        id: previewCol
+                        anchors.centerIn: parent
+                        width: parent.width - (hoverPreviewCard.showThumb ? 10 : 0)
+                        spacing: 5
+
+                        Image {
+                            id: thumbImage
+                            Layout.alignment: Qt.AlignHCenter
+                            Layout.preferredWidth: 206
+                            Layout.preferredHeight: status === Image.Ready ? Math.max(64, implicitHeight * (206 / Math.max(1, implicitWidth))) : 0
+                            visible: hoverPreviewCard.showThumb
+                            asynchronous: true
+                            cache: false
+                            fillMode: Image.PreserveAspectFit
+                            source: (seekHoverArea.containsMouse && hud.isLocalMedia && !hud.miniMode && hud.mpvController.duration > 0.0)
+                                    ? ("image://thumbnails/" + seekHoverArea.bucketSeconds
+                                       + "?path=" + encodeURIComponent(hud.mpvController.currentPath))
+                                    : ""
+                        }
+
+                        Label {
+                            id: hoverTimeLabel
+                            Layout.alignment: Qt.AlignHCenter
+                            Layout.maximumWidth: 206
+                            elide: Text.ElideRight
+                            text: seekHoverArea.hoverChapter.length > 0
+                                  ? seekHoverArea.hoverChapter + "  •  " + hud.mpvController.formatSeconds(seekHoverArea.hoverSeconds)
+                                  : hud.mpvController.formatSeconds(seekHoverArea.hoverSeconds)
+                            color: Theme.textPrimary
+                            font.pixelSize: 11
+                            font.weight: Font.Medium
                         }
                     }
                 }
             }
 
-            // Open menu (File / Folder / URL)
-            HudButton {
-                id: openBtn
-                visible: !hud.miniMode
-                text: "Open"
-                toolTipText: "Open File, Folder, or URL"
-                onClicked: openPopup.visible ? openPopup.close() : openPopup.open()
+            // Clean 3-Zone Control Row (Left: Volume + Time | Center: Hero Transport | Right: Pro Icons)
+            Item {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 42
 
-                Popup {
-                    id: openPopup
-                    x: parent.width / 2 - width / 2
-                    y: -height - 10
-                    width: 190
-                    padding: 6
-                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+                // Left Zone: Volume & Time
+                RowLayout {
+                    id: leftZone
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: Theme.spaceXs
 
-                    background: Rectangle {
-                        radius: Theme.radiusControl
-                        color: Theme.popupGlass
-                        border.color: Theme.borderSubtle
-                        border.width: 1
+                    IconButton {
+                        buttonSize: 32
+                        iconSize: 17
+                        iconName: {
+                            if (hud.mpvController.muted || hud.mpvController.volume <= 0.5) return "volume-mute"
+                            if (hud.mpvController.volume < 60.0) return "volume-low"
+                            return "volume-high"
+                        }
+                        active: hud.mpvController.volume > 100.0 && !hud.mpvController.muted
+                        activeColor: Theme.boostWarning
+                        toolTipText: "Mute / Unmute (M) — " + Math.round(hud.mpvController.volume) + "%"
+                        onClicked: hud.mpvController.toggleMute()
                     }
 
-                    contentItem: ColumnLayout {
-                        spacing: 3
-                        MenuOptionItem {
-                            Layout.fillWidth: true
-                            text: "Open File… (Ctrl+O)"
-                            onClicked: {
-                                openPopup.close()
-                                hud.openFileRequested()
+                    Slider {
+                        id: volumeSlider
+                        visible: !hud.miniMode
+                        Layout.preferredWidth: 78
+                        focusPolicy: Qt.NoFocus
+                        from: 0.0
+                        to: 200.0
+                        stepSize: 1.0
+
+                        Binding {
+                            target: volumeSlider
+                            property: "value"
+                            value: hud.mpvController.volume
+                            when: !volumeSlider.pressed
+                        }
+
+                        onMoved: hud.mpvController.setVolume(value)
+
+                        background: Rectangle {
+                            x: volumeSlider.leftPadding
+                            y: volumeSlider.topPadding + volumeSlider.availableHeight / 2 - height / 2
+                            width: volumeSlider.availableWidth
+                            height: 3
+                            radius: 1.5
+                            color: Theme.trackBackground
+
+                            Rectangle {
+                                width: volumeSlider.visualPosition * parent.width
+                                height: parent.height
+                                radius: 1.5
+                                color: hud.mpvController.muted
+                                       ? Theme.textSecondary
+                                       : (hud.mpvController.volume > 100.0 ? Theme.boostWarning : Theme.accent)
                             }
                         }
-                        MenuOptionItem {
-                            Layout.fillWidth: true
-                            text: "Open Folder… (Ctrl+Shift+O)"
-                            onClicked: {
-                                openPopup.close()
-                                hud.openFolderRequested()
-                            }
+
+                        handle: Rectangle {
+                            x: volumeSlider.leftPadding + volumeSlider.visualPosition * (volumeSlider.availableWidth - width)
+                            y: volumeSlider.topPadding + volumeSlider.availableHeight / 2 - height / 2
+                            width: volumeSlider.hovered || volumeSlider.pressed ? 11 : 8
+                            height: width
+                            radius: width / 2
+                            color: "#FFFFFF"
                         }
-                        MenuOptionItem {
-                            Layout.fillWidth: true
-                            text: "Open URL… (Ctrl+U)"
-                            onClicked: {
-                                openPopup.close()
-                                hud.openUrlRequested()
-                            }
+                    }
+
+                    Label {
+                        visible: !hud.miniMode && (volumeSlider.hovered || volumeSlider.pressed || hud.mpvController.volume > 100.0)
+                        text: hud.mpvController.muted ? "Mute" : Math.round(hud.mpvController.volume) + "%"
+                        color: hud.mpvController.volume > 100.0 && !hud.mpvController.muted ? Theme.boostWarning : Theme.textSecondary
+                        font.pixelSize: 11
+                        font.family: "monospace"
+                    }
+
+                    Row {
+                        Layout.leftMargin: Theme.spaceXs
+                        spacing: 0
+
+                        Label {
+                            text: hud.mpvController.formattedPosition
+                            color: Theme.textPrimary
+                            font.pixelSize: 12
+                            font.family: "monospace"
+                        }
+                        Label {
+                            text: " / " + hud.mpvController.formattedDuration
+                            color: Theme.textSecondary
+                            font.pixelSize: 12
+                            font.family: "monospace"
                         }
                     }
                 }
-            }
 
-            // Mute + Volume
-            HudButton {
-                text: hud.mpvController.muted ? "Muted" : Math.round(hud.mpvController.volume) + "%"
-                compact: hud.miniMode
-                toolTipText: "Toggle Mute (M)"
-                onClicked: hud.mpvController.toggleMute()
-            }
+                // Center Zone: Hero Transport Controls
+                RowLayout {
+                    id: centerZone
+                    anchors.centerIn: parent
+                    spacing: hud.miniMode ? Theme.spaceXs : Theme.spaceSm
 
-            Slider {
-                id: volumeSlider
-                visible: !hud.miniMode
-                Layout.preferredWidth: 96
-                focusPolicy: Qt.NoFocus
-                from: 0.0
-                to: 200.0
-                stepSize: 1.0
+                    IconButton {
+                        iconName: "prev"
+                        buttonSize: hud.miniMode ? 30 : 34
+                        iconSize: hud.miniMode ? 16 : 18
+                        enabled: hud.playlistModel.count > 1
+                        toolTipText: "Previous (PgUp)"
+                        onClicked: hud.playlistModel.previous()
+                    }
 
-                Binding {
-                    target: volumeSlider
-                    property: "value"
-                    value: hud.mpvController.volume
-                    when: !volumeSlider.pressed
-                }
+                    IconButton {
+                        iconName: hud.mpvController.paused ? "play" : "pause"
+                        buttonSize: hud.miniMode ? 34 : 40
+                        iconSize: hud.miniMode ? 18 : 20
+                        circular: true
+                        accented: true
+                        enabled: hud.mpvController.hasMedia
+                        toolTipText: "Play / Pause (Space)"
+                        onClicked: hud.mpvController.togglePlayPause()
+                    }
 
-                onMoved: hud.mpvController.setVolume(value)
-
-                background: Rectangle {
-                    x: volumeSlider.leftPadding
-                    y: volumeSlider.topPadding + volumeSlider.availableHeight / 2 - height / 2
-                    width: volumeSlider.availableWidth
-                    height: 4
-                    radius: 2
-                    color: Theme.trackBackground
-
-                    Rectangle {
-                        width: volumeSlider.visualPosition * parent.width
-                        height: parent.height
-                        radius: 2
-                        color: hud.mpvController.muted
-                               ? Theme.textSecondary
-                               : (hud.mpvController.volume > 100.0 ? Theme.boostWarning : Theme.accent)
+                    IconButton {
+                        iconName: "next"
+                        buttonSize: hud.miniMode ? 30 : 34
+                        iconSize: hud.miniMode ? 16 : 18
+                        enabled: hud.playlistModel.count > 1
+                        toolTipText: "Next (PgDn)"
+                        onClicked: hud.playlistModel.next(false)
                     }
                 }
 
-                handle: Rectangle {
-                    x: volumeSlider.leftPadding + volumeSlider.visualPosition * (volumeSlider.availableWidth - width)
-                    y: volumeSlider.topPadding + volumeSlider.availableHeight / 2 - height / 2
-                    width: 12
-                    height: 12
-                    radius: 6
-                    color: Theme.textPrimary
+                // Right Zone: Compact Pro Icon Cluster
+                RowLayout {
+                    id: rightZone
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 2
+
+                    // Compact ghost speed pill
+                    Button {
+                        id: speedBtn
+                        visible: !hud.miniMode
+                        focusPolicy: Qt.NoFocus
+                        implicitHeight: 30
+                        implicitWidth: Math.max(36, speedLbl.implicitWidth + 14)
+
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 420
+                        ToolTip.text: "Playback Speed ([ / ] / Backspace)"
+                        onClicked: speedPopup.visible ? speedPopup.close() : speedPopup.open()
+
+                        contentItem: Label {
+                            id: speedLbl
+                            text: hud.mpvController.speed.toFixed(2).replace(/\.?0+$/, "") + "x"
+                            color: Math.abs(hud.mpvController.speed - 1.0) > 0.01 ? Theme.accentHover : "#E2E8F0"
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+
+                        background: Rectangle {
+                            radius: 9
+                            color: Math.abs(hud.mpvController.speed - 1.0) > 0.01
+                                   ? Theme.activePill
+                                   : (speedBtn.hovered ? Theme.ghostHover : "transparent")
+                            Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                        }
+
+                        Popup {
+                            id: speedPopup
+                            x: parent.width / 2 - width / 2
+                            y: -height - 12
+                            width: 112
+                            padding: 6
+                            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+
+                            background: Rectangle {
+                                radius: Theme.radiusControl
+                                color: Theme.popupGlass
+                                border.color: Theme.borderSubtle
+                                border.width: 1
+                            }
+
+                            contentItem: ColumnLayout {
+                                spacing: 2
+                                Repeater {
+                                    model: [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0]
+                                    delegate: MenuOptionItem {
+                                        required property real modelData
+                                        Layout.fillWidth: true
+                                        text: modelData + "x"
+                                        selected: Math.abs(hud.mpvController.speed - modelData) < 0.02
+                                        onClicked: {
+                                            hud.mpvController.setSpeed(modelData)
+                                            speedPopup.close()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Audio Tracks
+                    IconButton {
+                        visible: !hud.miniMode
+                        iconName: "audio"
+                        buttonSize: 32
+                        iconSize: 17
+                        enabled: hud.mpvController.hasMedia
+                        toolTipText: "Audio Track (A)"
+                        onClicked: audioPopup.visible ? audioPopup.close() : audioPopup.open()
+
+                        Popup {
+                            id: audioPopup
+                            x: parent.width / 2 - width / 2
+                            y: -height - 12
+                            width: 240
+                            padding: 6
+                            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+
+                            background: Rectangle {
+                                radius: Theme.radiusControl
+                                color: Theme.popupGlass
+                                border.color: Theme.borderSubtle
+                                border.width: 1
+                            }
+
+                            contentItem: ColumnLayout {
+                                spacing: 2
+                                Label {
+                                    visible: hud.mpvController.audioTracks.length === 0
+                                    Layout.fillWidth: true
+                                    padding: 8
+                                    text: "No audio tracks"
+                                    color: Theme.textSecondary
+                                    font.pixelSize: 12
+                                }
+                                Repeater {
+                                    model: hud.mpvController.audioTracks
+                                    delegate: MenuOptionItem {
+                                        required property var modelData
+                                        Layout.fillWidth: true
+                                        text: modelData.title
+                                        selected: hud.mpvController.activeAudioId === modelData.id
+                                        onClicked: {
+                                            hud.mpvController.setAudioTrack(modelData.id)
+                                            audioPopup.close()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Subtitles
+                    IconButton {
+                        visible: !hud.miniMode
+                        iconName: "subtitles"
+                        buttonSize: 32
+                        iconSize: 17
+                        active: hud.mpvController.activeSubtitleId > 0
+                        enabled: hud.mpvController.hasMedia
+                        toolTipText: "Subtitles (S)"
+                        onClicked: subPopup.visible ? subPopup.close() : subPopup.open()
+
+                        Popup {
+                            id: subPopup
+                            x: parent.width / 2 - width / 2
+                            y: -height - 12
+                            width: 250
+                            padding: 6
+                            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+
+                            background: Rectangle {
+                                radius: Theme.radiusControl
+                                color: Theme.popupGlass
+                                border.color: Theme.borderSubtle
+                                border.width: 1
+                            }
+
+                            contentItem: ColumnLayout {
+                                spacing: 2
+
+                                MenuOptionItem {
+                                    Layout.fillWidth: true
+                                    text: "Off"
+                                    selected: hud.mpvController.activeSubtitleId === 0
+                                    onClicked: {
+                                        hud.mpvController.setSubtitleTrack(0)
+                                        subPopup.close()
+                                    }
+                                }
+
+                                Repeater {
+                                    model: hud.mpvController.subtitleTracks
+                                    delegate: MenuOptionItem {
+                                        required property var modelData
+                                        Layout.fillWidth: true
+                                        text: modelData.title
+                                        selected: hud.mpvController.activeSubtitleId === modelData.id
+                                        onClicked: {
+                                            hud.mpvController.setSubtitleTrack(modelData.id)
+                                            subPopup.close()
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    Layout.topMargin: 2
+                                    Layout.bottomMargin: 2
+                                    height: 1
+                                    color: Theme.borderSubtle
+                                }
+
+                                MenuOptionItem {
+                                    Layout.fillWidth: true
+                                    text: "Load External Subtitle…"
+                                    onClicked: {
+                                        subPopup.close()
+                                        hud.openSubtitleRequested()
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // A-B Loop
+                    IconButton {
+                        visible: !hud.miniMode
+                        iconName: "loop"
+                        buttonSize: 32
+                        iconSize: 17
+                        active: hud.mpvController.abLoopA >= 0
+                        activeColor: Theme.boostWarning
+                        enabled: hud.mpvController.hasMedia
+                        toolTipText: hud.mpvController.abLoopActive
+                                     ? "Clear A–B Loop (R)"
+                                     : (hud.mpvController.abLoopA >= 0 ? "Set Loop Point B (R)" : "Set Loop Point A (R)")
+                        onClicked: hud.abLoopCycleRequested()
+                    }
+
+                    // Bookmarks
+                    IconButton {
+                        visible: !hud.miniMode
+                        iconName: "bookmark"
+                        buttonSize: 32
+                        iconSize: 17
+                        badgeDot: hud.currentBookmarks.length > 0
+                        enabled: hud.mpvController.hasMedia
+                        toolTipText: "Bookmarks (B to add)"
+                        onClicked: bmkPopup.visible ? bmkPopup.close() : bmkPopup.open()
+
+                        Popup {
+                            id: bmkPopup
+                            x: parent.width / 2 - width / 2
+                            y: -height - 12
+                            width: 260
+                            padding: 6
+                            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+
+                            background: Rectangle {
+                                radius: Theme.radiusControl
+                                color: Theme.popupGlass
+                                border.color: Theme.borderSubtle
+                                border.width: 1
+                            }
+
+                            contentItem: ColumnLayout {
+                                spacing: 2
+
+                                MenuOptionItem {
+                                    Layout.fillWidth: true
+                                    text: "+ Add Bookmark Here (B)"
+                                    onClicked: {
+                                        bmkPopup.close()
+                                        hud.addBookmarkRequested()
+                                    }
+                                }
+
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    Layout.topMargin: 2
+                                    Layout.bottomMargin: 2
+                                    height: 1
+                                    color: Theme.borderSubtle
+                                    visible: hud.currentBookmarks.length > 0
+                                }
+
+                                Repeater {
+                                    model: hud.currentBookmarks
+                                    delegate: RowLayout {
+                                        required property var modelData
+                                        Layout.fillWidth: true
+                                        spacing: 4
+
+                                        MenuOptionItem {
+                                            Layout.fillWidth: true
+                                            text: modelData.formattedPosition + " — " + modelData.label
+                                            onClicked: {
+                                                hud.mpvController.seekAbsolute(modelData.position)
+                                                bmkPopup.close()
+                                            }
+                                        }
+
+                                        IconButton {
+                                            iconName: "close"
+                                            buttonSize: 24
+                                            iconSize: 13
+                                            dangerHover: true
+                                            onClicked: hud.historyStore.removeBookmark(
+                                                           modelData.id,
+                                                           hud.mpvController.currentPath)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Live Stats HUD
+                    IconButton {
+                        visible: !hud.miniMode
+                        iconName: "stats"
+                        buttonSize: 32
+                        iconSize: 17
+                        active: hud.statsOpen
+                        toolTipText: "Live Stats HUD (Tab)"
+                        onClicked: hud.toggleStatsRequested()
+                    }
+
+                    // Playlist Drawer
+                    IconButton {
+                        visible: !hud.miniMode
+                        iconName: "playlist"
+                        buttonSize: 32
+                        iconSize: 17
+                        active: hud.playlistOpen
+                        badgeText: hud.playlistModel.count > 0 ? String(hud.playlistModel.count) : ""
+                        toolTipText: "Playlist Drawer (L)"
+                        onClicked: hud.togglePlaylistRequested()
+                    }
+
+                    // Open menu
+                    IconButton {
+                        visible: !hud.miniMode
+                        iconName: "folder-open"
+                        buttonSize: 32
+                        iconSize: 17
+                        toolTipText: "Open File, Folder, or URL"
+                        onClicked: openPopup.visible ? openPopup.close() : openPopup.open()
+
+                        Popup {
+                            id: openPopup
+                            x: parent.width - width
+                            y: -height - 12
+                            width: 205
+                            padding: 6
+                            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+
+                            background: Rectangle {
+                                radius: Theme.radiusControl
+                                color: Theme.popupGlass
+                                border.color: Theme.borderSubtle
+                                border.width: 1
+                            }
+
+                            contentItem: ColumnLayout {
+                                spacing: 2
+                                MenuOptionItem {
+                                    Layout.fillWidth: true
+                                    text: "Open File… (Ctrl+O)"
+                                    onClicked: {
+                                        openPopup.close()
+                                        hud.openFileRequested()
+                                    }
+                                }
+                                MenuOptionItem {
+                                    Layout.fillWidth: true
+                                    text: "Open Folder… (Ctrl+Shift+O)"
+                                    onClicked: {
+                                        openPopup.close()
+                                        hud.openFolderRequested()
+                                    }
+                                }
+                                MenuOptionItem {
+                                    Layout.fillWidth: true
+                                    text: "Open URL… (Ctrl+U)"
+                                    onClicked: {
+                                        openPopup.close()
+                                        hud.openUrlRequested()
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Fullscreen / Expand
+                    IconButton {
+                        iconName: hud.miniMode ? "maximize" : (hud.isFullscreen ? "fullscreen-exit" : "fullscreen")
+                        buttonSize: hud.miniMode ? 30 : 32
+                        iconSize: hud.miniMode ? 16 : 17
+                        toolTipText: hud.miniMode ? "Expand (Ctrl+M)" : (hud.isFullscreen ? "Exit Fullscreen (F)" : "Fullscreen (F)")
+                        onClicked: hud.miniMode ? hud.exitMiniModeRequested() : hud.toggleFullscreenRequested()
+                    }
                 }
-            }
-
-            HudButton {
-                visible: !hud.miniMode
-                text: "List (" + hud.playlistModel.count + ")"
-                active: hud.playlistOpen
-                toolTipText: "Toggle Playlist Drawer (L)"
-                onClicked: hud.togglePlaylistRequested()
-            }
-
-            HudButton {
-                text: hud.miniMode ? "Expand" : (hud.isFullscreen ? "Exit FS" : "FS")
-                compact: hud.miniMode
-                toolTipText: hud.miniMode ? "Exit Mini-Player (Ctrl+M)" : "Fullscreen (F)"
-                onClicked: hud.miniMode ? hud.exitMiniModeRequested() : hud.toggleFullscreenRequested()
             }
         }
     }
@@ -516,7 +806,7 @@ Rectangle {
             radius: 6
             color: opt.selected
                    ? Theme.activePill
-                   : (opt.hovered ? Theme.surfaceHover : "transparent")
+                   : (opt.hovered ? Theme.ghostHover : "transparent")
         }
     }
 }

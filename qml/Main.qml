@@ -9,9 +9,12 @@ ApplicationWindow {
 
     required property MpvController mpvController
     required property PlaylistModel playlistModel
+    required property HistoryStore historyStore
+    required property WindowController windowController
 
     property bool hudActive: true
     property bool playlistOpen: false
+    property bool statsOpen: false
     property bool alwaysOnTop: false
     property bool miniMode: false
     property bool isFullscreen: visibility === Window.FullScreen
@@ -23,6 +26,12 @@ ApplicationWindow {
     property int savedHeight: 720
     property bool savedAlwaysOnTop: false
 
+    property var currentBookmarks: []
+    property string trackedPath: ""
+    property string trackedTitle: ""
+    property double trackedPos: 0.0
+    property double trackedDur: 0.0
+
     property string toastText: ""
     property bool toastError: false
 
@@ -32,7 +41,7 @@ ApplicationWindow {
     minimumHeight: miniMode ? 202 : 360
     visible: true
     color: Theme.background
-    flags: Qt.Window | Qt.FramelessWindowHint | (alwaysOnTop ? Qt.WindowStaysOnTopHint : 0)
+    flags: Qt.Window | Qt.FramelessWindowHint
     title: mpvController.hasMedia && mpvController.mediaTitle.length > 0
            ? mpvController.mediaTitle + " — SourceMediaPlayer"
            : "SourceMediaPlayer"
@@ -57,11 +66,13 @@ ApplicationWindow {
         if (root.alwaysOnTop === enabled) {
             return
         }
-        root.alwaysOnTop = enabled
-        if (!root.visible) {
-            root.show()
+        if (root.windowController.setAlwaysOnTop(root, enabled)) {
+            root.alwaysOnTop = enabled
+            root.showToast(enabled ? "Pinned on Top" : "Unpinned", false)
+        } else {
+            root.alwaysOnTop = false
+            root.showToast("Wayland: use Alt+Space → Always on Top", false)
         }
-        root.showToast(enabled ? "Always on Top: On" : "Always on Top: Off", false)
     }
 
     function toggleFullscreen() {
@@ -96,23 +107,66 @@ ApplicationWindow {
             root.savedAlwaysOnTop = root.alwaysOnTop
             root.playlistOpen = false
             root.miniMode = true
-            root.alwaysOnTop = true
+            root.alwaysOnTop = root.windowController.setAlwaysOnTop(root, true)
             root.width = 480
             root.height = 270
             root.showToast("Mini-Player On", false)
         } else {
             root.miniMode = false
-            root.alwaysOnTop = root.savedAlwaysOnTop
+            if (root.windowController.setAlwaysOnTop(root, root.savedAlwaysOnTop)) {
+                root.alwaysOnTop = root.savedAlwaysOnTop
+            } else {
+                root.alwaysOnTop = false
+            }
             root.width = Math.max(640, root.savedWidth)
             root.height = Math.max(360, root.savedHeight)
             root.x = root.savedX
             root.y = root.savedY
             root.showToast("Mini-Player Off", false)
         }
-        if (!root.visible) {
-            root.show()
-        }
         root.revealHud()
+    }
+
+    function flushTrackedProgress() {
+        if (root.trackedPath.length > 0 && root.trackedDur > 0.0) {
+            root.historyStore.saveProgress(
+                root.trackedPath,
+                root.trackedTitle,
+                root.trackedPos,
+                root.trackedDur)
+        }
+    }
+
+    function refreshBookmarks() {
+        if (root.mpvController.currentPath.length > 0) {
+            root.currentBookmarks = root.historyStore.bookmarksFor(root.mpvController.currentPath)
+        } else {
+            root.currentBookmarks = []
+        }
+    }
+
+    function addCurrentBookmark() {
+        if (!root.mpvController.hasMedia || root.mpvController.currentPath.length === 0) {
+            return
+        }
+        const ok = root.historyStore.addBookmark(
+            root.mpvController.currentPath,
+            root.mpvController.position)
+        if (ok) {
+            root.showToast("Bookmark added at " + root.mpvController.formattedPosition, false)
+        }
+    }
+
+    onClosing: root.flushTrackedProgress()
+
+    Connections {
+        target: root.historyStore
+
+        function onBookmarksChanged(mediaPath) {
+            if (mediaPath === root.mpvController.currentPath) {
+                root.refreshBookmarks()
+            }
+        }
     }
 
     Connections {
@@ -120,10 +174,55 @@ ApplicationWindow {
 
         function onPausedChanged() {
             root.revealHud()
+            if (root.mpvController.paused) {
+                root.flushTrackedProgress()
+            }
         }
 
         function onHasMediaChanged() {
             root.revealHud()
+        }
+
+        function onCurrentPathChanged() {
+            if (root.trackedPath.length > 0 && root.trackedPath !== root.mpvController.currentPath) {
+                root.flushTrackedProgress()
+            }
+            root.trackedPath = root.mpvController.currentPath
+            root.trackedTitle = root.mpvController.mediaTitle
+            root.trackedPos = 0.0
+            root.trackedDur = 0.0
+            root.refreshBookmarks()
+        }
+
+        function onMediaTitleChanged() {
+            if (root.mpvController.currentPath === root.trackedPath) {
+                root.trackedTitle = root.mpvController.mediaTitle
+            }
+        }
+
+        function onPositionChanged() {
+            if (root.mpvController.hasMedia && root.mpvController.currentPath === root.trackedPath) {
+                root.trackedPos = root.mpvController.position
+            }
+        }
+
+        function onDurationChanged() {
+            if (root.mpvController.hasMedia && root.mpvController.currentPath === root.trackedPath) {
+                root.trackedDur = root.mpvController.duration
+            }
+        }
+
+        function onFileLoaded() {
+            root.trackedPath = root.mpvController.currentPath
+            root.trackedTitle = root.mpvController.mediaTitle
+            root.trackedDur = root.mpvController.duration
+            root.refreshBookmarks()
+
+            const resumeSec = root.historyStore.resumePosition(root.mpvController.currentPath)
+            if (resumeSec >= 5.0 && (root.mpvController.duration <= 0.0 || resumeSec < root.mpvController.duration - 5.0)) {
+                root.mpvController.seekAbsolute(resumeSec)
+                root.showToast("Resumed at " + root.mpvController.formatSeconds(resumeSec), false)
+            }
         }
 
         function onPlaybackError(message) {
@@ -131,8 +230,22 @@ ApplicationWindow {
         }
 
         function onMediaFinished() {
+            if (root.trackedPath.length > 0 && root.trackedDur > 0.0) {
+                root.historyStore.saveProgress(
+                    root.trackedPath,
+                    root.trackedTitle,
+                    root.trackedDur,
+                    root.trackedDur)
+            }
             root.playlistModel.next(true)
         }
+    }
+
+    Timer {
+        interval: 5000
+        repeat: true
+        running: root.mpvController.hasMedia && !root.mpvController.paused
+        onTriggered: root.flushTrackedProgress()
     }
 
     Timer {
@@ -334,6 +447,72 @@ ApplicationWindow {
     Shortcut {
         sequence: "Ctrl+M"
         onActivated: root.toggleMiniMode()
+    }
+    Shortcut {
+        sequence: "Tab"
+        onActivated: {
+            if (!root.miniMode) {
+                root.statsOpen = !root.statsOpen
+            }
+        }
+    }
+    Shortcut {
+        sequence: "."
+        onActivated: {
+            if (root.mpvController.hasMedia) {
+                root.mpvController.frameStep()
+                root.showToast("Frame +1", false)
+            }
+        }
+    }
+    Shortcut {
+        sequence: ","
+        onActivated: {
+            if (root.mpvController.hasMedia) {
+                root.mpvController.frameBackStep()
+                root.showToast("Frame -1", false)
+            }
+        }
+    }
+    Shortcut {
+        sequence: "R"
+        onActivated: {
+            const msg = root.mpvController.cycleAbLoop()
+            if (msg.length > 0) {
+                root.showToast(msg, false)
+            }
+        }
+    }
+    Shortcut {
+        sequence: "Shift+A"
+        onActivated: {
+            if (root.mpvController.hasMedia) {
+                root.mpvController.setAbLoopA()
+                root.showToast("Loop A set at " + root.mpvController.formatSeconds(root.mpvController.abLoopA), false)
+            }
+        }
+    }
+    Shortcut {
+        sequence: "Shift+B"
+        onActivated: {
+            if (root.mpvController.hasMedia) {
+                root.mpvController.setAbLoopB()
+                if (root.mpvController.abLoopActive) {
+                    root.showToast("A–B Loop active", false)
+                }
+            }
+        }
+    }
+    Shortcut {
+        sequence: "Shift+C"
+        onActivated: {
+            root.mpvController.clearAbLoop()
+            root.showToast("A–B Loop cleared", false)
+        }
+    }
+    Shortcut {
+        sequence: "B"
+        onActivated: root.addCurrentBookmark()
     }
 
     // Main video canvas
@@ -539,6 +718,17 @@ ApplicationWindow {
         }
     }
 
+    // PotPlayer-style live Stats HUD (Tab)
+    StatsHud {
+        id: statsHud
+        anchors.top: parent.top
+        anchors.topMargin: 56
+        anchors.left: parent.left
+        anchors.leftMargin: Theme.spaceLg
+        mpvController: root.mpvController
+        visible: root.statsOpen && !root.miniMode
+    }
+
     // Slide-out smart playlist drawer
     PlaylistDrawer {
         id: playlistDrawer
@@ -558,14 +748,14 @@ ApplicationWindow {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.leftMargin: root.miniMode ? Theme.spaceSm : Theme.spaceLg
-        anchors.rightMargin: root.miniMode ? Theme.spaceSm : Theme.spaceLg
-        anchors.bottomMargin: root.miniMode ? Theme.spaceSm : Theme.spaceLg
         mpvController: root.mpvController
         playlistModel: root.playlistModel
+        historyStore: root.historyStore
         playlistOpen: root.playlistOpen
+        statsOpen: root.statsOpen
         miniMode: root.miniMode
         isFullscreen: root.isFullscreen
+        currentBookmarks: root.currentBookmarks
         opacity: (root.hudActive || !root.mpvController.hasMedia || root.playlistOpen) ? 1.0 : 0.0
         visible: opacity > 0.01
 
@@ -576,6 +766,14 @@ ApplicationWindow {
         onOpenUrlRequested: openUrlDialog.open()
         onOpenSubtitleRequested: openSubtitleDialog.open()
         onTogglePlaylistRequested: root.playlistOpen = !root.playlistOpen
+        onToggleStatsRequested: root.statsOpen = !root.statsOpen
+        onAbLoopCycleRequested: {
+            const msg = root.mpvController.cycleAbLoop()
+            if (msg.length > 0) {
+                root.showToast(msg, false)
+            }
+        }
+        onAddBookmarkRequested: root.addCurrentBookmark()
         onToggleFullscreenRequested: root.toggleFullscreen()
         onExitMiniModeRequested: root.toggleMiniMode()
         onHoverActivity: root.revealHud()

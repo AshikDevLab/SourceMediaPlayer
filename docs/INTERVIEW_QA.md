@@ -159,3 +159,85 @@ A living engineering study guide grounded directly in the **SourceMediaPlayer** 
 - **Relevant Files & Concepts**:
   - [`src/engine/MpvTypes.hpp`](../src/engine/MpvTypes.hpp), [`src/engine/MpvController.cpp`](../src/engine/MpvController.cpp)
   - Concepts: `MPV_FORMAT_NODE`, `mpv_free_node_contents`, C++20 RAII scope guards, C-to-QML boundary isolation.
+
+---
+
+## Milestone 2A — FFmpeg Thumbnails, `Tab` Stats HUD, Pro Controls & SQLite Persistence
+
+### 11. How do seekbar hover thumbnails stay snappy during rapid mouse scrubbing without blocking playback or the Qt GUI thread?
+
+- **Concise Answer (20–30s)**:
+  > Our `ThumbnailProvider` (`QQuickAsyncImageProvider`) runs a single dedicated FFmpeg worker thread behind an 80-entry LRU cache and uses **request coalescing**. When the user scrubs rapidly across the seekbar, any queued-but-unstarted thumbnail request is immediately superseded and canceled so FFmpeg never builds a decode backlog—it always decodes only the latest cursor timestamp using `AVSEEK_FLAG_BACKWARD` and a reused demuxer/decoder session (`ThumbnailExtractor`).
+
+- **Deep-Dive & Trade-offs**:
+  - **Spawning `QThreadPool` tasks per hover pixel (rejected)**: Scrubbing 500px across a 4K HEVC MKV would flood all CPU cores with parallel `avformat_open_input` + decoder allocations, hurting playback smoothness.
+  - **Single worker + Coalescing + Session Reuse (chosen)**:
+    - QML snaps hover timestamps to 2-second buckets (`Math.floor(hoverSeconds / 2.0) * 2`) with `asynchronous: true` and `cache: false` (since `ThumbnailProvider` manages its own bounded LRU `QCache`!).
+    - `ThumbnailProvider::requestImageResponse()` checks the LRU cache first; on miss, `std::exchange(m_pending, req)` replaces any unstarted pending request and finishes the old `ThumbnailResponse` immediately.
+    - `ThumbnailExtractor` keeps the active `AVFormatContext`, `AVCodecContext`, and `SwsContext` open while scrubbing within the same file, seeking backward to the nearest keyframe (`AVSEEK_FLAG_BACKWARD`) and decoding straight into `QImage::Format_RGBA8888`.
+    - Shared `std::shared_ptr<ResponseState>` guarded by `std::mutex` prevents any use-after-free if Qt Quick destroys a `ThumbnailResponse` mid-decode.
+
+- **Relevant Files & Concepts**:
+  - [`src/media/FfmpegTypes.hpp`](../src/media/FfmpegTypes.hpp), [`src/media/ThumbnailExtractor.hpp`](../src/media/ThumbnailExtractor.hpp), [`src/media/ThumbnailExtractor.cpp`](../src/media/ThumbnailExtractor.cpp), [`src/media/ThumbnailProvider.cpp`](../src/media/ThumbnailProvider.cpp)
+  - Concepts: `QQuickAsyncImageProvider`, request coalescing / latest-wins queue, `AVSEEK_FLAG_BACKWARD`, C++20 RAII for FFmpeg handles.
+
+---
+
+### 12. Why query PotPlayer-style `StatsHud` telemetry on demand instead of observing 18 `mpv` properties continuously?
+
+- **Concise Answer (20–30s)**:
+  > Observing properties like bitrate, dropped frames, and A–V sync continuously wakes up the Qt GUI event loop every frame even when the user isn't looking at diagnostics. Instead, `StatsHud.qml` runs a `500ms` timer **only while `visible && mpvController.hasMedia`**, calling `MpvController::queryPlaybackStats()` on demand—giving zero runtime overhead during normal cinema viewing.
+
+- **Deep-Dive & Trade-offs**:
+  - Inside `queryPlaybackStats()`, all `mpv_get_property(..., MPV_FORMAT_STRING, &raw)` heap strings are wrapped in `std::unique_ptr<char, decltype(&mpv_free)>` so strings are automatically freed via `mpv_free()` on every path.
+  - Only essential transport/UI properties (`time-pos`, `pause`, `ab-loop-a/b`, etc.) stay observed continuously.
+
+- **Relevant Files & Concepts**:
+  - [`src/engine/MpvController.cpp`](../src/engine/MpvController.cpp), [`qml/overlays/StatsHud.qml`](../qml/overlays/StatsHud.qml)
+  - Concepts: Pull-on-demand telemetry vs. continuous observation, `mpv_free` RAII cleanup.
+
+---
+
+### 13. How does `HistoryStore` guarantee safe SQLite persistence, clean auto-resume UX, and zero SQL injection?
+
+- **Concise Answer (20–30s)**:
+  > `HistoryStore` wraps raw `sqlite3*` and `sqlite3_stmt*` handles in C++20 `std::unique_ptr` RAII deleters (`sqlite3_close_v2` / `sqlite3_finalize`), uses `WAL` mode (`journal_mode=WAL`, `synchronous=NORMAL`) for fast non-stalling writes, and binds every parameter via `sqlite3_prepare_v2` + `sqlite3_bind_*`. For auto-resume UX, positions under 5 seconds or at >=96% completion reset to `0.0` so finished episodes always start fresh.
+
+- **Deep-Dive & Trade-offs**:
+  - **Direct C `sqlite3` RAII wrapper vs. `QSqlDatabase` (chosen)**: `QSqlDatabase` connections are thread-affine and awkward to manage across unit tests or background queries; direct `sqlite3` with `std::mutex` and RAII `SqliteDbPtr`/`SqliteStmtPtr` gives deterministic lifetimes, clean `:memory:` unit testing, and zero connection-name boilerplate.
+  - **Lifecycle Flushing in QML**: `Main.qml` tracks `trackedPath` / `trackedPos` / `trackedDur` and flushes progress on pause, periodic 5s timer, track switch (`onCurrentPathChanged`), `onMediaFinished`, and window close (`onClosing`).
+
+- **Relevant Files & Concepts**:
+  - [`src/library/HistoryStore.hpp`](../src/library/HistoryStore.hpp), [`src/library/HistoryStore.cpp`](../src/library/HistoryStore.cpp), [`tests/test_history_store.cpp`](../tests/test_history_store.cpp)
+  - Concepts: SQLite WAL mode, prepared statement parameter binding, C++20 RAII for `sqlite3`/`sqlite3_stmt`.
+
+---
+
+### 14. Why does `ThumbnailProvider` disable QML's internal `Image.cache` (`cache: false`) while maintaining its own `QCache`?
+
+- **Concise Answer (20–30s)**:
+  > Qt Quick's built-in `QPixmapCache` caches every unique URL indefinitely in global UI memory without knowing our media player's scrubbing access pattern. Setting `cache: false` on the QML `Image` delegates caching exclusively to `ThumbnailProvider`'s bounded 80-item LRU `QCache`, capping memory usage tightly even if the user scrubs through dozens of 4K movies in one session.
+
+- **Deep-Dive & Trade-offs**:
+  - Because `ThumbnailProvider` checks `m_cache` synchronously inside `requestImageResponse()` before waking the worker thread, revisiting a recent 2-second bucket still returns instantaneously with zero redundant FFmpeg decoding.
+
+- **Relevant Files & Concepts**:
+  - [`qml/controls/PlayerHud.qml`](../qml/controls/PlayerHud.qml), [`src/media/ThumbnailProvider.cpp`](../src/media/ThumbnailProvider.cpp)
+  - Concepts: Bounded LRU cache, avoiding double-caching across QML and C++ image providers.
+
+---
+
+### 15. Why did toggling `Qt.WindowStaysOnTopHint` turn the `libmpv` video black, and how did `WindowController` + GL recovery solve it across Wayland, X11, Windows, and macOS?
+
+- **Concise Answer (20–30s)**:
+  > Mutating `Window.flags` at runtime forces Qt to destroy and recreate the native window and OpenGL context, which frees `mpv_render_context` mid-playback and permanently disables `vo=libmpv` video output while audio keeps running. We fixed this in two layers: `WindowController` toggles Always-on-Top in-place via native window-manager messages (EWMH `_NET_WM_STATE_ABOVE` on X11/XWayland, `SetWindowPos` on Windows) without touching `QWindow::flags`, and `MpvController` + `VideoSurface` automatically re-initialize `vid` if any OpenGL context teardown ever occurs.
+
+- **Deep-Dive & Trade-offs**:
+  - **Root Cause**: Per `libmpv`'s `render.h`, freeing `mpv_render_context` while a VO is active disables video until `vid` is re-initialized. Native Wayland (`xdg-shell`) also forbids programmatic Always-on-Top, whereas XWayland (`xcb`) allows GNOME's `mutter` compositor to honor `_NET_WM_STATE_ABOVE` cleanly (the same reason VLC works on Ubuntu GNOME).
+  - **Two-Layer Defense**:
+    1. **Zero-teardown `WindowController`**: On Linux desktops with `DISPLAY` (unless `--wayland` is passed), `main.cpp` selects `xcb` so `WindowController::setAlwaysOnTop()` sends an EWMH `_NET_WM_STATE_ABOVE` `XSendEvent` directly to the root window with zero GL context loss. On Windows it uses `SetWindowPos(HWND_TOPMOST/HWND_NOTOPMOST)`.
+    2. **Automatic GL Recovery**: Whenever `VideoRenderer::releaseRenderContext()` fires while media is loaded, it notifies `MpvController::notifyRenderContextReleased()`, setting `m_needsVideoReinit = true`. Once the new GL context calls `notifyRenderContextReady()`, `MpvController` cycles `vid` (`"no"` → saved `vid`) so video immediately resumes rendering.
+
+- **Relevant Files & Concepts**:
+  - [`src/app/WindowController.hpp`](../src/app/WindowController.hpp), [`src/app/WindowController.cpp`](../src/app/WindowController.cpp), [`src/engine/MpvController.cpp`](../src/engine/MpvController.cpp), [`src/engine/VideoSurface.cpp`](../src/engine/VideoSurface.cpp), [`src/main.cpp`](../src/main.cpp)
+  - Concepts: `QWindow::flags` GL context lifecycle, X11 EWMH `_NET_WM_STATE_ABOVE`, Win32 `SetWindowPos`, `libmpv` `vid` re-initialization.

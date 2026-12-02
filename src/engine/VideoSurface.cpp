@@ -105,6 +105,10 @@ private:
         if (m_renderCtx) {
             mpv_render_context_set_update_callback(m_renderCtx.get(), nullptr, nullptr);
             m_renderCtx.reset();
+            if (m_controller != nullptr) {
+                QMetaObject::invokeMethod(
+                    m_controller.data(), &MpvController::notifyRenderContextReleased, Qt::QueuedConnection);
+            }
         }
     }
 

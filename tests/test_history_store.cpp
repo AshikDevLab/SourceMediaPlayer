@@ -1,0 +1,84 @@
+#include "library/HistoryStore.hpp"
+
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QVariantList>
+#include <QVariantMap>
+#include <QtTest/QtTest>
+
+class TestHistoryStore : public QObject {
+    Q_OBJECT
+
+private slots:
+    void progressUpsertAndResumeThresholds()
+    {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QString dbPath = tempDir.path() + QStringLiteral("/nested/history.db");
+
+        {
+            smp::HistoryStore store(dbPath);
+            QVERIFY(store.isOpen());
+
+            const QString movie = QStringLiteral("/media/Episode 01.mkv");
+
+            // Below 5s threshold resets resume position to 0
+            store.saveProgress(movie, QStringLiteral("Episode 01"), 3.5, 1300.0);
+            QCOMPARE(store.resumePosition(movie), 0.0);
+
+            // Normal mid-episode position persists
+            store.saveProgress(movie, QStringLiteral("Episode 01"), 420.5, 1300.0);
+            QCOMPARE(store.resumePosition(movie), 420.5);
+
+            // Above 96% completion resets resume position to 0
+            store.saveProgress(movie, QStringLiteral("Episode 01"), 1260.0, 1300.0);
+            QCOMPARE(store.resumePosition(movie), 0.0);
+
+            // Re-save active progress to verify persistence across reopen
+            store.saveProgress(movie, QStringLiteral("Episode 01"), 615.25, 1300.0);
+        }
+
+        // Reopen database from disk
+        smp::HistoryStore reopened(dbPath);
+        QVERIFY(reopened.isOpen());
+        QCOMPARE(reopened.resumePosition(QStringLiteral("/media/Episode 01.mkv")), 615.25);
+
+        const QVariantList recent = reopened.recentHistory(10);
+        QCOMPARE(recent.size(), 1);
+        QCOMPARE(recent.first().toMap().value(QStringLiteral("title")).toString(),
+                 QStringLiteral("Episode 01"));
+    }
+
+    void bookmarksCrudAndOrdering()
+    {
+        smp::HistoryStore store(QStringLiteral(":memory:"));
+        QVERIFY(store.isOpen());
+
+        QSignalSpy spy(&store, &smp::HistoryStore::bookmarksChanged);
+        const QString media = QStringLiteral("/media/Movie.mp4");
+
+        QVERIFY(store.addBookmark(media, 185.0, QStringLiteral("Opening Scene")));
+        QVERIFY(store.addBookmark(media, 42.0));
+        QCOMPARE(spy.count(), 2);
+
+        const QVariantList list = store.bookmarksFor(media);
+        QCOMPARE(list.size(), 2);
+
+        // Ordered ascending by position
+        const QVariantMap first = list.at(0).toMap();
+        const QVariantMap second = list.at(1).toMap();
+        QCOMPARE(first.value(QStringLiteral("position")).toDouble(), 42.0);
+        QCOMPARE(first.value(QStringLiteral("formattedPosition")).toString(), QStringLiteral("00:42"));
+        QCOMPARE(first.value(QStringLiteral("label")).toString(), QStringLiteral("Bookmark 00:42"));
+        QCOMPARE(second.value(QStringLiteral("position")).toDouble(), 185.0);
+        QCOMPARE(second.value(QStringLiteral("label")).toString(), QStringLiteral("Opening Scene"));
+
+        const int idToRemove = first.value(QStringLiteral("id")).toInt();
+        QVERIFY(store.removeBookmark(idToRemove, media));
+        QCOMPARE(spy.count(), 3);
+        QCOMPARE(store.bookmarksFor(media).size(), 1);
+    }
+};
+
+QTEST_GUILESS_MAIN(TestHistoryStore)
+#include "test_history_store.moc"

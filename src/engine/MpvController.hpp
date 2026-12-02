@@ -5,6 +5,7 @@
 #include <QObject>
 #include <QString>
 #include <QVariantList>
+#include <QVariantMap>
 
 namespace smp {
 
@@ -33,6 +34,9 @@ class MpvController : public QObject {
     Q_PROPERTY(int activeSubtitleId READ activeSubtitleId NOTIFY activeTracksChanged)
     Q_PROPERTY(QVariantList chapters READ chapters NOTIFY chaptersChanged)
     Q_PROPERTY(int currentChapter READ currentChapter NOTIFY currentChapterChanged)
+    Q_PROPERTY(double abLoopA READ abLoopA NOTIFY abLoopChanged)
+    Q_PROPERTY(double abLoopB READ abLoopB NOTIFY abLoopChanged)
+    Q_PROPERTY(bool abLoopActive READ abLoopActive NOTIFY abLoopChanged)
 
 public:
     explicit MpvController(QObject *parent = nullptr);
@@ -61,6 +65,12 @@ public:
     [[nodiscard]] int activeSubtitleId() const noexcept { return m_activeSubtitleId; }
     [[nodiscard]] QVariantList chapters() const { return m_chapters; }
     [[nodiscard]] int currentChapter() const noexcept { return m_currentChapter; }
+    [[nodiscard]] double abLoopA() const noexcept { return m_abLoopA; }
+    [[nodiscard]] double abLoopB() const noexcept { return m_abLoopB; }
+    [[nodiscard]] bool abLoopActive() const noexcept
+    {
+        return m_abLoopA >= 0.0 && m_abLoopB > m_abLoopA;
+    }
 
     [[nodiscard]] mpv_handle *rawHandle() const noexcept { return m_mpv.get(); }
     [[nodiscard]] void *nativeDisplay() const noexcept { return m_nativeDisplay; }
@@ -70,6 +80,7 @@ public:
     }
 
     Q_INVOKABLE void notifyRenderContextReady();
+    Q_INVOKABLE void notifyRenderContextReleased();
     Q_INVOKABLE void openMedia(const QString &source);
     Q_INVOKABLE void togglePlayPause();
     Q_INVOKABLE void setPaused(bool paused);
@@ -89,6 +100,13 @@ public:
     Q_INVOKABLE void jumpToChapter(int chapterIndex);
     Q_INVOKABLE void nextChapter();
     Q_INVOKABLE void previousChapter();
+    Q_INVOKABLE void frameStep();
+    Q_INVOKABLE void frameBackStep();
+    Q_INVOKABLE void setAbLoopA();
+    Q_INVOKABLE void setAbLoopB();
+    Q_INVOKABLE void clearAbLoop();
+    Q_INVOKABLE QString cycleAbLoop();
+    [[nodiscard]] Q_INVOKABLE QVariantMap queryPlaybackStats() const;
     [[nodiscard]] Q_INVOKABLE QString chapterTitleAt(double seconds) const;
     [[nodiscard]] Q_INVOKABLE QString formatSeconds(double seconds) const;
 
@@ -107,6 +125,7 @@ signals:
     void activeTracksChanged();
     void chaptersChanged();
     void currentChapterChanged();
+    void abLoopChanged();
     void fileLoaded();
     void mediaFinished();
     void playbackError(const QString &message);
@@ -127,7 +146,9 @@ private:
         Aid,
         Sid,
         ChapterList,
-        Chapter
+        Chapter,
+        AbLoopA,
+        AbLoopB
     };
 
     static void onMpvWakeup(void *ctx);
@@ -155,6 +176,7 @@ private:
     bool m_hasMedia = false;
     bool m_eofReached = false;
     bool m_renderReady = false;
+    bool m_needsVideoReinit = false;
     QString m_pendingMedia;
     QVariantList m_audioTracks;
     QVariantList m_subtitleTracks;
@@ -162,6 +184,8 @@ private:
     int m_activeSubtitleId = 0;
     QVariantList m_chapters;
     int m_currentChapter = -1;
+    double m_abLoopA = -1.0;
+    double m_abLoopB = -1.0;
 };
 
 } // namespace smp

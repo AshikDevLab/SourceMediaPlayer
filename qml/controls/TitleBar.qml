@@ -3,7 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import SourceMediaPlayer
 
-Rectangle {
+Item {
     id: bar
 
     required property Window targetWindow
@@ -19,20 +19,29 @@ Rectangle {
     signal toggleMiniMode()
     signal toggleMaximize()
 
-    height: 44
-    color: Theme.surfaceGlass
-    border.color: Theme.borderSubtle
-    border.width: 1
-    radius: 0
+    height: 54
 
     HoverHandler {
         id: barHover
     }
 
+    // Seamless cinema top vignette gradient
+    Rectangle {
+        anchors.fill: parent
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: Theme.vignetteTop }
+            GradientStop { position: 0.72; color: "#6606080D" }
+            GradientStop { position: 1.0; color: "transparent" }
+        }
+    }
+
     Item {
         id: dragArea
-        anchors.fill: parent
-        anchors.rightMargin: controlsRow.width + Theme.spaceMd * 2
+        anchors.left: parent.left
+        anchors.right: controlsRow.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.rightMargin: Theme.spaceSm
 
         DragHandler {
             target: null
@@ -52,15 +61,17 @@ Rectangle {
         }
 
         RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: Theme.spaceMd
-            anchors.rightMargin: Theme.spaceSm
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.leftMargin: Theme.spaceLg
+            anchors.topMargin: 12
             spacing: Theme.spaceSm
 
             Rectangle {
-                width: 8
-                height: 8
-                radius: 4
+                width: 7
+                height: 7
+                radius: 3.5
                 color: Theme.accent
             }
 
@@ -78,44 +89,58 @@ Rectangle {
     RowLayout {
         id: controlsRow
         anchors.right: parent.right
+        anchors.top: parent.top
         anchors.rightMargin: Theme.spaceMd
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: Theme.spaceXs
+        anchors.topMargin: 8
+        spacing: 2
 
-        HudButton {
-            text: "Pin"
-            compact: true
+        IconButton {
+            iconName: "pin"
+            buttonSize: 30
+            iconSize: 16
             active: bar.alwaysOnTop
-            toolTipText: "Always on Top (T)"
+            toolTipText: bar.alwaysOnTop ? "Unpin Window (T)" : "Pin Always on Top (T)"
             onClicked: bar.toggleAlwaysOnTop()
         }
 
-        HudButton {
-            text: bar.miniMode ? "Full" : "Mini"
-            compact: true
+        IconButton {
+            iconName: "mini"
+            buttonSize: 30
+            iconSize: 16
             active: bar.miniMode
-            toolTipText: "Mini-Player (Ctrl+M)"
+            toolTipText: bar.miniMode ? "Exit Mini-Player (Ctrl+M)" : "Mini-Player (Ctrl+M)"
             onClicked: bar.toggleMiniMode()
         }
 
-        HudButton {
-            text: "—"
-            compact: true
+        Rectangle {
+            Layout.leftMargin: 4
+            Layout.rightMargin: 4
+            width: 1
+            height: 14
+            color: "#28FFFFFF"
+        }
+
+        IconButton {
+            iconName: "minimize"
+            buttonSize: 30
+            iconSize: 16
             toolTipText: "Minimize"
             onClicked: bar.targetWindow.showMinimized()
         }
 
-        HudButton {
+        IconButton {
             visible: !bar.miniMode
-            text: bar.isMaximized || bar.isFullscreen ? "❐" : "□"
-            compact: true
-            toolTipText: bar.isMaximized ? "Restore" : "Maximize"
+            iconName: bar.isMaximized || bar.isFullscreen ? "restore" : "maximize"
+            buttonSize: 30
+            iconSize: 15
+            toolTipText: bar.isMaximized || bar.isFullscreen ? "Restore" : "Maximize"
             onClicked: bar.toggleMaximize()
         }
 
-        HudButton {
-            text: "✕"
-            compact: true
+        IconButton {
+            iconName: "close"
+            buttonSize: 30
+            iconSize: 16
             dangerHover: true
             toolTipText: "Close"
             onClicked: bar.targetWindow.close()
