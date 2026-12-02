@@ -14,6 +14,7 @@ ApplicationWindow {
 
     property bool hudActive: true
     property bool playlistOpen: false
+    property bool studioOpen: false
     property bool statsOpen: false
     property bool alwaysOnTop: false
     property bool miniMode: false
@@ -106,6 +107,7 @@ ApplicationWindow {
             root.savedHeight = root.height
             root.savedAlwaysOnTop = root.alwaysOnTop
             root.playlistOpen = false
+            root.studioOpen = false
             root.miniMode = true
             root.alwaysOnTop = root.windowController.setAlwaysOnTop(root, true)
             root.width = 480
@@ -257,7 +259,9 @@ ApplicationWindow {
                 && !playerHud.interacting
                 && !titleBar.interacting
                 && !playlistDrawer.interacting
-                && !playlistDrawer.opened) {
+                && !playlistDrawer.opened
+                && !studioDrawer.interacting
+                && !studioDrawer.opened) {
                 root.hudActive = false
             }
         }
@@ -375,7 +379,9 @@ ApplicationWindow {
     Shortcut {
         sequence: "Escape"
         onActivated: {
-            if (root.playlistOpen) {
+            if (root.studioOpen) {
+                root.studioOpen = false
+            } else if (root.playlistOpen) {
                 root.playlistOpen = false
             } else if (root.isFullscreen) {
                 root.showNormal()
@@ -399,6 +405,21 @@ ApplicationWindow {
         onActivated: {
             if (!root.miniMode) {
                 root.playlistOpen = !root.playlistOpen
+                if (root.playlistOpen) {
+                    root.studioOpen = false
+                }
+                root.revealHud()
+            }
+        }
+    }
+    Shortcut {
+        sequence: "E"
+        onActivated: {
+            if (!root.miniMode) {
+                root.studioOpen = !root.studioOpen
+                if (root.studioOpen) {
+                    root.playlistOpen = false
+                }
                 root.revealHud()
             }
         }
@@ -742,6 +763,19 @@ ApplicationWindow {
         onCloseRequested: root.playlistOpen = false
     }
 
+    // Slide-out Pro Studio drawer (Video / Audio / Dual Subtitles)
+    StudioDrawer {
+        id: studioDrawer
+        anchors.top: parent.top
+        anchors.topMargin: 56
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 120
+        mpvController: root.mpvController
+        opened: root.studioOpen && !root.miniMode
+        onOpenSubtitleRequested: openSubtitleDialog.open()
+        onCloseRequested: root.studioOpen = false
+    }
+
     // Floating auto-hiding bottom HUD pill
     PlayerHud {
         id: playerHud
@@ -752,11 +786,12 @@ ApplicationWindow {
         playlistModel: root.playlistModel
         historyStore: root.historyStore
         playlistOpen: root.playlistOpen
+        studioOpen: root.studioOpen
         statsOpen: root.statsOpen
         miniMode: root.miniMode
         isFullscreen: root.isFullscreen
         currentBookmarks: root.currentBookmarks
-        opacity: (root.hudActive || !root.mpvController.hasMedia || root.playlistOpen) ? 1.0 : 0.0
+        opacity: (root.hudActive || !root.mpvController.hasMedia || root.playlistOpen || root.studioOpen) ? 1.0 : 0.0
         visible: opacity > 0.01
 
         Behavior on opacity { NumberAnimation { duration: Theme.animNormal } }
@@ -765,7 +800,18 @@ ApplicationWindow {
         onOpenFolderRequested: openFolderDialog.open()
         onOpenUrlRequested: openUrlDialog.open()
         onOpenSubtitleRequested: openSubtitleDialog.open()
-        onTogglePlaylistRequested: root.playlistOpen = !root.playlistOpen
+        onTogglePlaylistRequested: {
+            root.playlistOpen = !root.playlistOpen
+            if (root.playlistOpen) {
+                root.studioOpen = false
+            }
+        }
+        onToggleStudioRequested: {
+            root.studioOpen = !root.studioOpen
+            if (root.studioOpen) {
+                root.playlistOpen = false
+            }
+        }
         onToggleStatsRequested: root.statsOpen = !root.statsOpen
         onAbLoopCycleRequested: {
             const msg = root.mpvController.cycleAbLoop()

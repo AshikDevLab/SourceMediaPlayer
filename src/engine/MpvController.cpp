@@ -2,9 +2,12 @@
 
 #include <QByteArray>
 #include <QCoreApplication>
+#include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QMetaObject>
+#include <QStandardPaths>
 #include <QStringList>
 #include <QUrl>
 #include <QVariantMap>
@@ -182,6 +185,7 @@ MpvController::MpvController(QObject *parent)
     observeMpvProp(m_mpv.get(), "track-list", MPV_FORMAT_NONE, static_cast<std::uint64_t>(ObservedProp::TrackList));
     observeMpvProp(m_mpv.get(), "aid", MPV_FORMAT_STRING, static_cast<std::uint64_t>(ObservedProp::Aid));
     observeMpvProp(m_mpv.get(), "sid", MPV_FORMAT_STRING, static_cast<std::uint64_t>(ObservedProp::Sid));
+    observeMpvProp(m_mpv.get(), "secondary-sid", MPV_FORMAT_STRING, static_cast<std::uint64_t>(ObservedProp::SecondarySid));
     observeMpvProp(m_mpv.get(), "chapter-list", MPV_FORMAT_NONE, static_cast<std::uint64_t>(ObservedProp::ChapterList));
     observeMpvProp(m_mpv.get(), "chapter", MPV_FORMAT_INT64, static_cast<std::uint64_t>(ObservedProp::Chapter));
     observeMpvProp(m_mpv.get(), "ab-loop-a", MPV_FORMAT_DOUBLE, static_cast<std::uint64_t>(ObservedProp::AbLoopA));
@@ -436,6 +440,17 @@ void MpvController::setSubtitleTrack(int trackId)
     mpv_set_property_async(m_mpv.get(), 0, "sid", MPV_FORMAT_STRING, &raw);
 }
 
+void MpvController::setSecondarySubtitleTrack(int trackId)
+{
+    if (!m_mpv) {
+        return;
+    }
+
+    const QByteArray val = trackId > 0 ? QByteArray::number(trackId) : QByteArrayLiteral("no");
+    const char *raw = val.constData();
+    mpv_set_property_async(m_mpv.get(), 0, "secondary-sid", MPV_FORMAT_STRING, &raw);
+}
+
 void MpvController::cycleAudioTrack()
 {
     if (m_audioTracks.isEmpty()) {
@@ -621,6 +636,412 @@ QString MpvController::cycleAbLoop()
     return QStringLiteral("A–B Loop cleared");
 }
 
+QVariantList MpvController::eqBands() const
+{
+    QVariantList list;
+    list.reserve(FilterBuilder::kEqBandCount);
+    for (double val : m_eqBands) {
+        list.append(val);
+    }
+    return list;
+}
+
+void MpvController::setIntProp(const char *name, int value)
+{
+    if (!m_mpv) {
+        return;
+    }
+    std::int64_t v = value;
+    mpv_set_property_async(m_mpv.get(), 0, name, MPV_FORMAT_INT64, &v);
+}
+
+void MpvController::setDoubleProp(const char *name, double value)
+{
+    if (!m_mpv) {
+        return;
+    }
+    double v = value;
+    mpv_set_property_async(m_mpv.get(), 0, name, MPV_FORMAT_DOUBLE, &v);
+}
+
+void MpvController::setBrightness(int value)
+{
+    const int clamped = std::clamp(value, -100, 100);
+    if (m_brightness == clamped) {
+        return;
+    }
+    m_brightness = clamped;
+    setIntProp("brightness", clamped);
+    emit videoStudioChanged();
+}
+
+void MpvController::setContrast(int value)
+{
+    const int clamped = std::clamp(value, -100, 100);
+    if (m_contrast == clamped) {
+        return;
+    }
+    m_contrast = clamped;
+    setIntProp("contrast", clamped);
+    emit videoStudioChanged();
+}
+
+void MpvController::setSaturation(int value)
+{
+    const int clamped = std::clamp(value, -100, 100);
+    if (m_saturation == clamped) {
+        return;
+    }
+    m_saturation = clamped;
+    setIntProp("saturation", clamped);
+    emit videoStudioChanged();
+}
+
+void MpvController::setGamma(int value)
+{
+    const int clamped = std::clamp(value, -100, 100);
+    if (m_gamma == clamped) {
+        return;
+    }
+    m_gamma = clamped;
+    setIntProp("gamma", clamped);
+    emit videoStudioChanged();
+}
+
+void MpvController::setHue(int value)
+{
+    const int clamped = std::clamp(value, -100, 100);
+    if (m_hue == clamped) {
+        return;
+    }
+    m_hue = clamped;
+    setIntProp("hue", clamped);
+    emit videoStudioChanged();
+}
+
+void MpvController::setAspectRatio(const QString &ratio)
+{
+    const QString cleaned = ratio.trimmed().isEmpty() ? QStringLiteral("auto") : ratio.trimmed();
+    if (m_aspectRatio == cleaned) {
+        return;
+    }
+    m_aspectRatio = cleaned;
+    if (m_mpv) {
+        const QByteArray val = (cleaned == QLatin1String("auto"))
+            ? QByteArrayLiteral("-1")
+            : cleaned.toUtf8();
+        const char *raw = val.constData();
+        mpv_set_property_async(m_mpv.get(), 0, "video-aspect-override", MPV_FORMAT_STRING, &raw);
+    }
+    emit videoStudioChanged();
+}
+
+void MpvController::setVideoZoom(double zoom)
+{
+    if (!std::isfinite(zoom)) {
+        return;
+    }
+    const double clamped = std::clamp(zoom, -0.5, 2.0);
+    if (qFuzzyCompare(2.0 + m_videoZoom, 2.0 + clamped)) {
+        return;
+    }
+    m_videoZoom = clamped;
+    setDoubleProp("video-zoom", clamped);
+    emit videoStudioChanged();
+}
+
+void MpvController::setVideoRotate(int degrees)
+{
+    const int normalized = ((degrees % 360) + 360) % 360;
+    const int snapped = (normalized / 90) * 90;
+    if (m_videoRotate == snapped) {
+        return;
+    }
+    m_videoRotate = snapped;
+    setIntProp("video-rotate", snapped);
+    emit videoStudioChanged();
+}
+
+void MpvController::rotateClockwise()
+{
+    setVideoRotate((m_videoRotate + 90) % 360);
+}
+
+void MpvController::setFlipHorizontal(bool flip)
+{
+    if (m_flipHorizontal == flip) {
+        return;
+    }
+    m_flipHorizontal = flip;
+    applyVideoFilters();
+    emit videoStudioChanged();
+}
+
+void MpvController::setFlipVertical(bool flip)
+{
+    if (m_flipVertical == flip) {
+        return;
+    }
+    m_flipVertical = flip;
+    applyVideoFilters();
+    emit videoStudioChanged();
+}
+
+void MpvController::setDeband(bool enabled)
+{
+    if (m_deband == enabled) {
+        return;
+    }
+    m_deband = enabled;
+    if (m_mpv) {
+        int flag = enabled ? 1 : 0;
+        mpv_set_property_async(m_mpv.get(), 0, "deband", MPV_FORMAT_FLAG, &flag);
+    }
+    emit videoStudioChanged();
+}
+
+QString MpvController::materializeShader(const QString &presetName) const
+{
+    if (presetName != QLatin1String("cinema_sharpen") && presetName != QLatin1String("vivid_detail")) {
+        return {};
+    }
+
+    QString cacheRoot = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+    if (cacheRoot.isEmpty()) {
+        cacheRoot = QDir::tempPath() + QStringLiteral("/sourcemediaplayer");
+    }
+    const QString shaderDir = cacheRoot + QStringLiteral("/shaders");
+    QDir().mkpath(shaderDir);
+
+    const QString resPath = QStringLiteral(":/qt/qml/SourceMediaPlayer/shaders/%1.glsl").arg(presetName);
+    const QString destPath = QStringLiteral("%1/%2.glsl").arg(shaderDir, presetName);
+
+    QFile src(resPath);
+    if (!src.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+
+    QFile dst(destPath);
+    if (dst.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        dst.write(src.readAll());
+        dst.close();
+        return destPath;
+    }
+
+    return {};
+}
+
+void MpvController::setShaderPreset(const QString &preset)
+{
+    const QString cleaned = (preset == QLatin1String("cinema_sharpen")
+                             || preset == QLatin1String("vivid_detail"))
+        ? preset
+        : QStringLiteral("none");
+
+    if (m_shaderPreset == cleaned) {
+        return;
+    }
+    m_shaderPreset = cleaned;
+
+    if (m_mpv) {
+        const QString shaderPath = cleaned == QLatin1String("none")
+            ? QString{}
+            : materializeShader(cleaned);
+        const QByteArray utf8 = shaderPath.toUtf8();
+        const char *raw = utf8.constData();
+        mpv_set_property_async(m_mpv.get(), 0, "glsl-shaders", MPV_FORMAT_STRING, &raw);
+    }
+
+    emit videoStudioChanged();
+}
+
+void MpvController::resetVideoStudio()
+{
+    m_brightness = 0;
+    m_contrast = 0;
+    m_saturation = 0;
+    m_gamma = 0;
+    m_hue = 0;
+    m_aspectRatio = QStringLiteral("auto");
+    m_videoZoom = 0.0;
+    m_videoRotate = 0;
+    m_flipHorizontal = false;
+    m_flipVertical = false;
+    m_deband = false;
+    m_shaderPreset = QStringLiteral("none");
+
+    if (m_mpv) {
+        setIntProp("brightness", 0);
+        setIntProp("contrast", 0);
+        setIntProp("saturation", 0);
+        setIntProp("gamma", 0);
+        setIntProp("hue", 0);
+        const char *autoAspect = "-1";
+        mpv_set_property_async(m_mpv.get(), 0, "video-aspect-override", MPV_FORMAT_STRING, &autoAspect);
+        setDoubleProp("video-zoom", 0.0);
+        setIntProp("video-rotate", 0);
+        int debandFlag = 0;
+        mpv_set_property_async(m_mpv.get(), 0, "deband", MPV_FORMAT_FLAG, &debandFlag);
+        const char *emptyStr = "";
+        mpv_set_property_async(m_mpv.get(), 0, "glsl-shaders", MPV_FORMAT_STRING, &emptyStr);
+        applyVideoFilters();
+    }
+
+    emit videoStudioChanged();
+}
+
+void MpvController::applyVideoFilters()
+{
+    if (!m_mpv) {
+        return;
+    }
+    const QByteArray graph = FilterBuilder::buildVideoFilterGraph(m_flipHorizontal, m_flipVertical).toUtf8();
+    const char *raw = graph.constData();
+    mpv_set_property_async(m_mpv.get(), 0, "vf", MPV_FORMAT_STRING, &raw);
+}
+
+void MpvController::applyAudioFilters()
+{
+    if (!m_mpv) {
+        return;
+    }
+    const QByteArray graph = FilterBuilder::buildAudioFilterGraph(m_eqBands, m_loudnessNorm).toUtf8();
+    const char *raw = graph.constData();
+    mpv_set_property_async(m_mpv.get(), 0, "af", MPV_FORMAT_STRING, &raw);
+}
+
+void MpvController::setEqBand(int index, double gainDb)
+{
+    if (index < 0 || index >= FilterBuilder::kEqBandCount || !std::isfinite(gainDb)) {
+        return;
+    }
+    const double clamped = std::clamp(gainDb, -12.0, 12.0);
+    if (qFuzzyCompare(20.0 + m_eqBands[static_cast<std::size_t>(index)], 20.0 + clamped)) {
+        return;
+    }
+    m_eqBands[static_cast<std::size_t>(index)] = clamped;
+    m_eqPreset = QStringLiteral("custom");
+    applyAudioFilters();
+    emit audioStudioChanged();
+}
+
+void MpvController::applyEqPreset(const QString &preset)
+{
+    const QString cleaned = preset.trimmed().toLower();
+    m_eqBands = FilterBuilder::presetGains(cleaned);
+    m_eqPreset = (cleaned == QLatin1String("cinema")
+                  || cleaned == QLatin1String("vocal")
+                  || cleaned == QLatin1String("night")
+                  || cleaned == QLatin1String("bass"))
+        ? cleaned
+        : QStringLiteral("flat");
+    applyAudioFilters();
+    emit audioStudioChanged();
+}
+
+void MpvController::setLoudnessNorm(bool enabled)
+{
+    if (m_loudnessNorm == enabled) {
+        return;
+    }
+    m_loudnessNorm = enabled;
+    applyAudioFilters();
+    emit audioStudioChanged();
+}
+
+void MpvController::setAudioDelay(double seconds)
+{
+    if (!std::isfinite(seconds)) {
+        return;
+    }
+    const double clamped = std::clamp(seconds, -5.0, 5.0);
+    if (qFuzzyCompare(10.0 + m_audioDelay, 10.0 + clamped)) {
+        return;
+    }
+    m_audioDelay = clamped;
+    setDoubleProp("audio-delay", clamped);
+    emit audioStudioChanged();
+}
+
+void MpvController::adjustAudioDelay(double deltaSeconds)
+{
+    if (std::isfinite(deltaSeconds)) {
+        setAudioDelay(m_audioDelay + deltaSeconds);
+    }
+}
+
+void MpvController::resetAudioStudio()
+{
+    m_eqBands.fill(0.0);
+    m_eqPreset = QStringLiteral("flat");
+    m_loudnessNorm = false;
+    m_audioDelay = 0.0;
+    if (m_mpv) {
+        applyAudioFilters();
+        setDoubleProp("audio-delay", 0.0);
+    }
+    emit audioStudioChanged();
+}
+
+void MpvController::setSubDelay(double seconds)
+{
+    if (!std::isfinite(seconds)) {
+        return;
+    }
+    const double clamped = std::clamp(seconds, -10.0, 10.0);
+    if (qFuzzyCompare(20.0 + m_subDelay, 20.0 + clamped)) {
+        return;
+    }
+    m_subDelay = clamped;
+    setDoubleProp("sub-delay", clamped);
+    emit subtitleStudioChanged();
+}
+
+void MpvController::adjustSubDelay(double deltaSeconds)
+{
+    if (std::isfinite(deltaSeconds)) {
+        setSubDelay(m_subDelay + deltaSeconds);
+    }
+}
+
+void MpvController::setSubScale(double scale)
+{
+    if (!std::isfinite(scale)) {
+        return;
+    }
+    const double clamped = std::clamp(scale, 0.4, 2.5);
+    if (qFuzzyCompare(1.0 + m_subScale, 1.0 + clamped)) {
+        return;
+    }
+    m_subScale = clamped;
+    setDoubleProp("sub-scale", clamped);
+    emit subtitleStudioChanged();
+}
+
+void MpvController::setSubPos(int pos)
+{
+    const int clamped = std::clamp(pos, 0, 100);
+    if (m_subPos == clamped) {
+        return;
+    }
+    m_subPos = clamped;
+    setIntProp("sub-pos", clamped);
+    emit subtitleStudioChanged();
+}
+
+void MpvController::resetSubtitleStudio()
+{
+    m_subDelay = 0.0;
+    m_subScale = 1.0;
+    m_subPos = 100;
+    if (m_mpv) {
+        setDoubleProp("sub-delay", 0.0);
+        setDoubleProp("sub-scale", 1.0);
+        setIntProp("sub-pos", 100);
+    }
+    emit subtitleStudioChanged();
+}
+
 QVariantMap MpvController::queryPlaybackStats() const
 {
     QVariantMap stats;
@@ -759,6 +1180,9 @@ void MpvController::handlePropertyChange(const mpv_event_property *prop, std::ui
         } else if (propId == ObservedProp::Sid && m_activeSubtitleId != 0) {
             m_activeSubtitleId = 0;
             emit activeTracksChanged();
+        } else if (propId == ObservedProp::SecondarySid && m_activeSecondarySubtitleId != 0) {
+            m_activeSecondarySubtitleId = 0;
+            emit activeTracksChanged();
         } else if (propId == ObservedProp::TimePos && m_position != 0.0) {
             m_position = 0.0;
             emit positionChanged();
@@ -881,6 +1305,15 @@ void MpvController::handlePropertyChange(const mpv_event_property *prop, std::ui
         const int idVal = parseTrackId(str);
         if (m_activeSubtitleId != idVal) {
             m_activeSubtitleId = idVal;
+            emit activeTracksChanged();
+        }
+        break;
+    }
+    case ObservedProp::SecondarySid: {
+        const char *str = *static_cast<const char *const *>(prop->data);
+        const int idVal = parseTrackId(str);
+        if (m_activeSecondarySubtitleId != idVal) {
+            m_activeSecondarySubtitleId = idVal;
             emit activeTracksChanged();
         }
         break;
@@ -1040,6 +1473,7 @@ void MpvController::updateHasMedia()
             m_subtitleTracks.clear();
             m_activeAudioId = 0;
             m_activeSubtitleId = 0;
+            m_activeSecondarySubtitleId = 0;
             m_chapters.clear();
             m_currentChapter = -1;
             m_abLoopA = -1.0;

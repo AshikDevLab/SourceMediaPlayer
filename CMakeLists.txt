@@ -45,6 +45,8 @@ function(smp_enable_strict_warnings target_name)
 endfunction()
 
 add_library(smp_engine STATIC
+    src/engine/FilterBuilder.hpp
+    src/engine/FilterBuilder.cpp
     src/engine/MpvTypes.hpp
     src/engine/MpvController.hpp
     src/engine/MpvController.cpp
@@ -125,13 +127,14 @@ set_source_files_properties(qml/controls/IconButton.qml PROPERTIES QT_RESOURCE_A
 set_source_files_properties(qml/controls/TitleBar.qml PROPERTIES QT_RESOURCE_ALIAS TitleBar.qml)
 set_source_files_properties(qml/controls/PlayerHud.qml PROPERTIES QT_RESOURCE_ALIAS PlayerHud.qml)
 set_source_files_properties(qml/panels/PlaylistDrawer.qml PROPERTIES QT_RESOURCE_ALIAS PlaylistDrawer.qml)
+set_source_files_properties(qml/panels/StudioDrawer.qml PROPERTIES QT_RESOURCE_ALIAS StudioDrawer.qml)
 set_source_files_properties(qml/overlays/OpenUrlDialog.qml PROPERTIES QT_RESOURCE_ALIAS OpenUrlDialog.qml)
 set_source_files_properties(qml/overlays/StatsHud.qml PROPERTIES QT_RESOURCE_ALIAS StatsHud.qml)
 
 set(SMP_ICON_NAMES
     play pause prev next
     volume-high volume-low volume-mute
-    subtitles audio loop bookmark stats playlist folder-open
+    subtitles audio loop bookmark stats playlist folder-open sliders
     fullscreen fullscreen-exit
     pin mini minimize maximize restore close
     shuffle repeat trash
@@ -142,6 +145,11 @@ foreach(icon_name IN LISTS SMP_ICON_NAMES)
     set_source_files_properties(${icon_path} PROPERTIES QT_RESOURCE_ALIAS "icons/${icon_name}.svg")
     list(APPEND SMP_ICON_FILES ${icon_path})
 endforeach()
+
+set_source_files_properties(resources/shaders/cinema_sharpen.glsl PROPERTIES
+    QT_RESOURCE_ALIAS shaders/cinema_sharpen.glsl)
+set_source_files_properties(resources/shaders/vivid_detail.glsl PROPERTIES
+    QT_RESOURCE_ALIAS shaders/vivid_detail.glsl)
 
 qt_add_qml_module(sourcemediaplayer
     URI SourceMediaPlayer
@@ -154,10 +162,13 @@ qt_add_qml_module(sourcemediaplayer
         qml/controls/TitleBar.qml
         qml/controls/PlayerHud.qml
         qml/panels/PlaylistDrawer.qml
+        qml/panels/StudioDrawer.qml
         qml/overlays/OpenUrlDialog.qml
         qml/overlays/StatsHud.qml
     RESOURCES
         ${SMP_ICON_FILES}
+        resources/shaders/cinema_sharpen.glsl
+        resources/shaders/vivid_detail.glsl
 )
 
 target_compile_definitions(sourcemediaplayer PRIVATE
@@ -236,3 +247,13 @@ target_link_libraries(test_thumbnail_extractor PRIVATE
 )
 smp_enable_strict_warnings(test_thumbnail_extractor)
 add_test(NAME test_thumbnail_extractor COMMAND test_thumbnail_extractor)
+
+add_executable(test_filter_builder
+    tests/test_filter_builder.cpp
+)
+target_link_libraries(test_filter_builder PRIVATE
+    smp_engine
+    Qt6::Test
+)
+smp_enable_strict_warnings(test_filter_builder)
+add_test(NAME test_filter_builder COMMAND test_filter_builder)

@@ -85,6 +85,50 @@ private slots:
         QCOMPARE(controller.renderReady(), true);
         QVERIFY(controller.pendingMedia().isEmpty());
     }
+
+    void studioClampingAndResetDefaults()
+    {
+        smp::MpvController controller;
+        QVERIFY(controller.rawHandle() != nullptr);
+
+        controller.setBrightness(200);
+        QCOMPARE(controller.brightness(), 100);
+        controller.setBrightness(-250);
+        QCOMPARE(controller.brightness(), -100);
+
+        controller.setVideoZoom(5.0);
+        QCOMPARE(controller.videoZoom(), 2.0);
+        controller.rotateClockwise();
+        QCOMPARE(controller.videoRotate(), 90);
+        controller.rotateClockwise();
+        QCOMPARE(controller.videoRotate(), 180);
+        controller.setShaderPreset(QStringLiteral("cinema_sharpen"));
+        QCOMPARE(controller.shaderPreset(), QStringLiteral("cinema_sharpen"));
+
+        controller.resetVideoStudio();
+        QCOMPARE(controller.brightness(), 0);
+        QCOMPARE(controller.videoZoom(), 0.0);
+        QCOMPARE(controller.videoRotate(), 0);
+        QCOMPARE(controller.shaderPreset(), QStringLiteral("none"));
+
+        controller.setEqBand(0, 20.0);
+        QCOMPARE(controller.eqBands().at(0).toDouble(), 12.0);
+        QCOMPARE(controller.eqPreset(), QStringLiteral("custom"));
+        controller.setAudioDelay(-10.0);
+        QCOMPARE(controller.audioDelay(), -5.0);
+        controller.resetAudioStudio();
+        QCOMPARE(controller.eqBands().at(0).toDouble(), 0.0);
+        QCOMPARE(controller.eqPreset(), QStringLiteral("flat"));
+        QCOMPARE(controller.audioDelay(), 0.0);
+
+        controller.setSubScale(5.0);
+        QCOMPARE(controller.subScale(), 2.5);
+        controller.setSubPos(150);
+        QCOMPARE(controller.subPos(), 100);
+        controller.resetSubtitleStudio();
+        QCOMPARE(controller.subScale(), 1.0);
+        QCOMPARE(controller.subPos(), 100);
+    }
 };
 
 QTEST_MAIN(TestMpvController)

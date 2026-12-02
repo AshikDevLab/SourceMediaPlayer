@@ -2,14 +2,16 @@
 
 **SourceMediaPlayer** (`org.aisdevlab.SourceMediaPlayer`) by **AisDevLab** is a cross-platform desktop flagship media player built with **C++20**, **Qt 6 (QML)**, **`libmpv`**, and **`FFmpeg`**. It combines MPV-grade playback quality, PotPlayer-class power features, and an Adaptive Cinema Glass UI.
 
-## Current Status — Milestone 2A (PotPlayer-Class Pro Features)
-- **Adaptive Cinema Glass Frameless Window**: Auto-hiding translucent Title Bar + floating HUD pill with native Wayland/X11/Windows/macOS `startSystemMove()` / `startSystemResize()`, Always-on-Top (`T`), and Mini-Player mode (`Ctrl+M`).
-- **GPU-Accelerated Playback**: Direct `libmpv` OpenGL FBO rendering (`QQuickFramebufferObject` + `mpv_render_context`) with deterministic `renderReady` gating and zero-copy hardware decoding.
-- **Async FFmpeg Hover Thumbnails**: Dedicated worker thread + `QQuickAsyncImageProvider` + request coalescing + LRU cache for instant seekbar frame previews.
-- **PotPlayer-Style `Tab` Live Stats HUD**: On-demand live video/audio codec, FPS, bitrate, `hwdec`, pixel format/HDR primaries, dropped frames, A-V sync, and cache telemetry.
-- **Frame Stepping, A–B Loop & Bookmarks**: `.`/`,` frame stepping, `R` / `Shift+A` / `Shift+B` A–B loop with seekbar range highlight, and `B` timestamped bookmarks.
-- **SQLite Auto-Resume & Smart Playlist (`L`)**: Persistent SQLite resume positions + bookmarks, non-blocking `QtConcurrent` folder scanning, natural sorting (`QCollator`), tracks (`A`/`S`), and `yt-dlp` streams (`Ctrl+U`).
-- **`Qt6::Test` + `CTest`**: 5 unit test suites covering engine types, controller clamping/gating, playlist scanning, SQLite persistence, and FFmpeg thumbnail extraction.
+## Current Status — Phase 2 Complete (Milestone 2A + 2B: PotPlayer-Class Pro Features)
+- **Adaptive Cinema Glass Frameless Window**: Seamless top/bottom cinema vignettes, 25 custom SVG ghost icons, native `startSystemMove()` / `startSystemResize()`, 1-click `Pin` (EWMH / Win32), and `Mini-Player` (`Ctrl+M`).
+- **GPU-Accelerated Playback**: Direct `libmpv` OpenGL FBO rendering (`QQuickFramebufferObject` + `mpv_render_context`) with deterministic `renderReady` gating, GL context recovery, and hardware decoding.
+- **Unified Pro Studio Drawer (`E`)**:
+  - **Video Studio**: Color EQ (brightness, contrast, saturation, gamma, hue), aspect ratio, zoom, rotate/flip, deband, and bundled GLSL sharpening/detail shaders.
+  - **Audio Studio**: 10-band equalizer (`31Hz–16kHz`) with presets, dynamic loudness normalization (`dynaudnorm`), and audio delay sync.
+  - **Dual Subtitles**: Simultaneous primary + secondary (`secondary-sid`) subtitles with live timing offset, scale, and vertical position controls.
+- **Async FFmpeg Thumbnails & `Tab` Live Stats HUD**: Dedicated worker thread + `QQuickAsyncImageProvider` + request coalescing + LRU cache, plus on-demand live telemetry overlay.
+- **Frame Stepping, A–B Loop & SQLite Auto-Resume**: `.`/`,` frame stepping, `R` A–B loop, `B` bookmarks, WAL-mode SQLite persistence, and async `QtConcurrent` folder playlist (`L`).
+- **`Qt6::Test` + `CTest`**: 6 unit test suites covering engine types, controller bounds/gating, playlist scanning, SQLite history, FFmpeg thumbnail extraction, and `lavfi` filter graph generation.
 
 ## Tech Stack
 - **Language & Build**: C++20, CMake (3.24+), Ninja

@@ -241,3 +241,49 @@ A living engineering study guide grounded directly in the **SourceMediaPlayer** 
 - **Relevant Files & Concepts**:
   - [`src/app/WindowController.hpp`](../src/app/WindowController.hpp), [`src/app/WindowController.cpp`](../src/app/WindowController.cpp), [`src/engine/MpvController.cpp`](../src/engine/MpvController.cpp), [`src/engine/VideoSurface.cpp`](../src/engine/VideoSurface.cpp), [`src/main.cpp`](../src/main.cpp)
   - Concepts: `QWindow::flags` GL context lifecycle, X11 EWMH `_NET_WM_STATE_ABOVE`, Win32 `SetWindowPos`, `libmpv` `vid` re-initialization.
+
+---
+
+## Milestone 2B — Video Studio, Audio Studio (10-Band EQ) & Dual Subtitles
+
+### 16. How does `FilterBuilder` deliver a 10-band equalizer and loudness normalization with zero CPU overhead when flat?
+
+- **Concise Answer (20–30s)**:
+  > Instead of keeping 10 FFmpeg `equalizer` nodes permanently inserted into the audio pipeline at `0.0 dB`, our pure C++ `FilterBuilder::buildAudioFilterGraph()` omits any band whose gain is under `0.05 dB` and returns an empty filter string when all bands are flat and loudness normalization is off. Only active non-zero filters are composed into a `lavfi=[...]` graph for `libmpv`'s `af` property—giving true zero-overhead pass-through audio by default.
+
+- **Deep-Dive & Trade-offs**:
+  - Keeping `FilterBuilder` as a pure Qt-free-of-`mpv` C++ helper in `src/engine/FilterBuilder.cpp` allows deterministic unit testing (`tests/test_filter_builder.cpp`) of clamping (`[-12, +12]` dB), formatting, preset curves, and `hflip`/`vflip` video filter graphs without needing live audio hardware.
+  - Using `equalizer=f=<freq>:t=q:w=1.4:g=<gain>` and `dynaudnorm=f=150:g=15` inside `lavfi=[...]` leverages the exact FFmpeg 8 DSP kernels compiled into `libmpv`.
+
+- **Relevant Files & Concepts**:
+  - [`src/engine/FilterBuilder.hpp`](../src/engine/FilterBuilder.hpp), [`src/engine/FilterBuilder.cpp`](../src/engine/FilterBuilder.cpp), [`tests/test_filter_builder.cpp`](../tests/test_filter_builder.cpp)
+  - Concepts: Zero-overhead bypass, FFmpeg `lavfi` filter graphs, parametric peaking EQ, `dynaudnorm`.
+
+---
+
+### 17. Why materialize bundled GLSL shaders from Qt resources to `QStandardPaths::CacheLocation` instead of passing `qrc:/...` directly to `libmpv`?
+
+- **Concise Answer (20–30s)**:
+  > `libmpv` reads `glsl-shaders` paths using native OS file I/O (`fopen`), which cannot understand Qt's virtual `qrc:/` resource scheme. Keeping `.glsl` files bundled in Qt resources guarantees zero missing-file packaging bugs on Linux/Windows/macOS, and `MpvController::materializeShader()` extracts the selected preset cleanly to the app's cache directory on demand so `libmpv` loads a real local filesystem path.
+
+- **Deep-Dive & Trade-offs**:
+  - Both bundled shaders (`cinema_sharpen.glsl` and `vivid_detail.glsl`) use `//!HOOK MAIN` + `//!BIND HOOKED` with explicit neighborhood clamping (`clamp(..., minN, maxN)`) to prevent haloing/ringing, and explicit floating-point literals (`0.0`, `1.0`) for strict OpenGL ES 3.2 compatibility.
+
+- **Relevant Files & Concepts**:
+  - [`resources/shaders/cinema_sharpen.glsl`](../resources/shaders/cinema_sharpen.glsl), [`resources/shaders/vivid_detail.glsl`](../resources/shaders/vivid_detail.glsl), [`src/engine/MpvController.cpp`](../src/engine/MpvController.cpp)
+  - Concepts: `mpv` `//!HOOK` user shaders, Qt resource materialization, anti-ringing contrast-adaptive sharpening.
+
+---
+
+### 18. How does SourceMediaPlayer support simultaneous dual subtitles without custom subtitle rendering code?
+
+- **Concise Answer (20–30s)**:
+  > `libmpv` natively supports a second subtitle stream via the `secondary-sid` property rendered at the top of the video frame via `libass`, while the primary `sid` renders at the bottom. `MpvController` observes both `sid` and `secondary-sid` and exposes both alongside `sub-delay`, `sub-scale`, and `sub-pos` inside the Subtitle Studio tab—giving PotPlayer-class dual-language playback with full ASS/SSA fidelity.
+
+- **Deep-Dive & Trade-offs**:
+  - **Custom Qt subtitle text painter (rejected)**: Fails on styled ASS/SSA karaoke/typesetting and causes frame-sync drift relative to `libmpv` video frames.
+  - **`libmpv` `sid` + `secondary-sid` (chosen)**: Frame-exact synchronization, hardware-composited directly into the FBO texture, and supports both embedded MKV tracks and drag-and-drop external `.srt`/`.ass` files.
+
+- **Relevant Files & Concepts**:
+  - [`src/engine/MpvController.cpp`](../src/engine/MpvController.cpp), [`qml/panels/StudioDrawer.qml`](../qml/panels/StudioDrawer.qml)
+  - Concepts: Dual subtitles (`secondary-sid`), `libass` FBO compositing, live subtitle sync.

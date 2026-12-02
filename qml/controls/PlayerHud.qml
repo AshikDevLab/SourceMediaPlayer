@@ -10,6 +10,7 @@ Item {
     required property PlaylistModel playlistModel
     required property HistoryStore historyStore
     required property bool playlistOpen
+    required property bool studioOpen
     required property bool statsOpen
     required property bool miniMode
     required property bool isFullscreen
@@ -34,6 +35,7 @@ Item {
     signal openUrlRequested()
     signal openSubtitleRequested()
     signal togglePlaylistRequested()
+    signal toggleStudioRequested()
     signal toggleStatsRequested()
     signal abLoopCycleRequested()
     signal addBookmarkRequested()
@@ -692,6 +694,17 @@ Item {
                                 }
                             }
                         }
+                    }
+
+                    // Pro Studio (Video / Audio / Dual Subtitles)
+                    IconButton {
+                        visible: !hud.miniMode
+                        iconName: "sliders"
+                        buttonSize: 32
+                        iconSize: 17
+                        active: hud.studioOpen
+                        toolTipText: "Pro Studio: Video / Audio / Subtitles (E)"
+                        onClicked: hud.toggleStudioRequested()
                     }
 
                     // Live Stats HUD

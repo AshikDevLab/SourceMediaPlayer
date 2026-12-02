@@ -1,11 +1,14 @@
 #pragma once
 
+#include "engine/FilterBuilder.hpp"
 #include "engine/MpvTypes.hpp"
 
 #include <QObject>
 #include <QString>
 #include <QVariantList>
 #include <QVariantMap>
+
+#include <array>
 
 namespace smp {
 
@@ -32,11 +35,37 @@ class MpvController : public QObject {
     Q_PROPERTY(QVariantList subtitleTracks READ subtitleTracks NOTIFY tracksChanged)
     Q_PROPERTY(int activeAudioId READ activeAudioId NOTIFY activeTracksChanged)
     Q_PROPERTY(int activeSubtitleId READ activeSubtitleId NOTIFY activeTracksChanged)
+    Q_PROPERTY(int activeSecondarySubtitleId READ activeSecondarySubtitleId NOTIFY activeTracksChanged)
     Q_PROPERTY(QVariantList chapters READ chapters NOTIFY chaptersChanged)
     Q_PROPERTY(int currentChapter READ currentChapter NOTIFY currentChapterChanged)
     Q_PROPERTY(double abLoopA READ abLoopA NOTIFY abLoopChanged)
     Q_PROPERTY(double abLoopB READ abLoopB NOTIFY abLoopChanged)
     Q_PROPERTY(bool abLoopActive READ abLoopActive NOTIFY abLoopChanged)
+
+    // Video Studio
+    Q_PROPERTY(int brightness READ brightness WRITE setBrightness NOTIFY videoStudioChanged)
+    Q_PROPERTY(int contrast READ contrast WRITE setContrast NOTIFY videoStudioChanged)
+    Q_PROPERTY(int saturation READ saturation WRITE setSaturation NOTIFY videoStudioChanged)
+    Q_PROPERTY(int gamma READ gamma WRITE setGamma NOTIFY videoStudioChanged)
+    Q_PROPERTY(int hue READ hue WRITE setHue NOTIFY videoStudioChanged)
+    Q_PROPERTY(QString aspectRatio READ aspectRatio WRITE setAspectRatio NOTIFY videoStudioChanged)
+    Q_PROPERTY(double videoZoom READ videoZoom WRITE setVideoZoom NOTIFY videoStudioChanged)
+    Q_PROPERTY(int videoRotate READ videoRotate WRITE setVideoRotate NOTIFY videoStudioChanged)
+    Q_PROPERTY(bool flipHorizontal READ flipHorizontal WRITE setFlipHorizontal NOTIFY videoStudioChanged)
+    Q_PROPERTY(bool flipVertical READ flipVertical WRITE setFlipVertical NOTIFY videoStudioChanged)
+    Q_PROPERTY(bool deband READ deband WRITE setDeband NOTIFY videoStudioChanged)
+    Q_PROPERTY(QString shaderPreset READ shaderPreset WRITE setShaderPreset NOTIFY videoStudioChanged)
+
+    // Audio Studio
+    Q_PROPERTY(QVariantList eqBands READ eqBands NOTIFY audioStudioChanged)
+    Q_PROPERTY(QString eqPreset READ eqPreset NOTIFY audioStudioChanged)
+    Q_PROPERTY(bool loudnessNorm READ loudnessNorm WRITE setLoudnessNorm NOTIFY audioStudioChanged)
+    Q_PROPERTY(double audioDelay READ audioDelay WRITE setAudioDelay NOTIFY audioStudioChanged)
+
+    // Subtitle Studio
+    Q_PROPERTY(double subDelay READ subDelay WRITE setSubDelay NOTIFY subtitleStudioChanged)
+    Q_PROPERTY(double subScale READ subScale WRITE setSubScale NOTIFY subtitleStudioChanged)
+    Q_PROPERTY(int subPos READ subPos WRITE setSubPos NOTIFY subtitleStudioChanged)
 
 public:
     explicit MpvController(QObject *parent = nullptr);
@@ -63,6 +92,7 @@ public:
     [[nodiscard]] QVariantList subtitleTracks() const { return m_subtitleTracks; }
     [[nodiscard]] int activeAudioId() const noexcept { return m_activeAudioId; }
     [[nodiscard]] int activeSubtitleId() const noexcept { return m_activeSubtitleId; }
+    [[nodiscard]] int activeSecondarySubtitleId() const noexcept { return m_activeSecondarySubtitleId; }
     [[nodiscard]] QVariantList chapters() const { return m_chapters; }
     [[nodiscard]] int currentChapter() const noexcept { return m_currentChapter; }
     [[nodiscard]] double abLoopA() const noexcept { return m_abLoopA; }
@@ -71,6 +101,31 @@ public:
     {
         return m_abLoopA >= 0.0 && m_abLoopB > m_abLoopA;
     }
+
+    // Video Studio getters
+    [[nodiscard]] int brightness() const noexcept { return m_brightness; }
+    [[nodiscard]] int contrast() const noexcept { return m_contrast; }
+    [[nodiscard]] int saturation() const noexcept { return m_saturation; }
+    [[nodiscard]] int gamma() const noexcept { return m_gamma; }
+    [[nodiscard]] int hue() const noexcept { return m_hue; }
+    [[nodiscard]] QString aspectRatio() const { return m_aspectRatio; }
+    [[nodiscard]] double videoZoom() const noexcept { return m_videoZoom; }
+    [[nodiscard]] int videoRotate() const noexcept { return m_videoRotate; }
+    [[nodiscard]] bool flipHorizontal() const noexcept { return m_flipHorizontal; }
+    [[nodiscard]] bool flipVertical() const noexcept { return m_flipVertical; }
+    [[nodiscard]] bool deband() const noexcept { return m_deband; }
+    [[nodiscard]] QString shaderPreset() const { return m_shaderPreset; }
+
+    // Audio Studio getters
+    [[nodiscard]] QVariantList eqBands() const;
+    [[nodiscard]] QString eqPreset() const { return m_eqPreset; }
+    [[nodiscard]] bool loudnessNorm() const noexcept { return m_loudnessNorm; }
+    [[nodiscard]] double audioDelay() const noexcept { return m_audioDelay; }
+
+    // Subtitle Studio getters
+    [[nodiscard]] double subDelay() const noexcept { return m_subDelay; }
+    [[nodiscard]] double subScale() const noexcept { return m_subScale; }
+    [[nodiscard]] int subPos() const noexcept { return m_subPos; }
 
     [[nodiscard]] mpv_handle *rawHandle() const noexcept { return m_mpv.get(); }
     [[nodiscard]] void *nativeDisplay() const noexcept { return m_nativeDisplay; }
@@ -94,6 +149,7 @@ public:
     Q_INVOKABLE void stop();
     Q_INVOKABLE void setAudioTrack(int trackId);
     Q_INVOKABLE void setSubtitleTrack(int trackId);
+    Q_INVOKABLE void setSecondarySubtitleTrack(int trackId);
     Q_INVOKABLE void cycleAudioTrack();
     Q_INVOKABLE void cycleSubtitleTrack();
     Q_INVOKABLE void addSubtitleFile(const QString &source);
@@ -106,6 +162,38 @@ public:
     Q_INVOKABLE void setAbLoopB();
     Q_INVOKABLE void clearAbLoop();
     Q_INVOKABLE QString cycleAbLoop();
+
+    // Video Studio controls
+    Q_INVOKABLE void setBrightness(int value);
+    Q_INVOKABLE void setContrast(int value);
+    Q_INVOKABLE void setSaturation(int value);
+    Q_INVOKABLE void setGamma(int value);
+    Q_INVOKABLE void setHue(int value);
+    Q_INVOKABLE void setAspectRatio(const QString &ratio);
+    Q_INVOKABLE void setVideoZoom(double zoom);
+    Q_INVOKABLE void setVideoRotate(int degrees);
+    Q_INVOKABLE void rotateClockwise();
+    Q_INVOKABLE void setFlipHorizontal(bool flip);
+    Q_INVOKABLE void setFlipVertical(bool flip);
+    Q_INVOKABLE void setDeband(bool enabled);
+    Q_INVOKABLE void setShaderPreset(const QString &preset);
+    Q_INVOKABLE void resetVideoStudio();
+
+    // Audio Studio controls
+    Q_INVOKABLE void setEqBand(int index, double gainDb);
+    Q_INVOKABLE void applyEqPreset(const QString &preset);
+    Q_INVOKABLE void setLoudnessNorm(bool enabled);
+    Q_INVOKABLE void setAudioDelay(double seconds);
+    Q_INVOKABLE void adjustAudioDelay(double deltaSeconds);
+    Q_INVOKABLE void resetAudioStudio();
+
+    // Subtitle Studio controls
+    Q_INVOKABLE void setSubDelay(double seconds);
+    Q_INVOKABLE void adjustSubDelay(double deltaSeconds);
+    Q_INVOKABLE void setSubScale(double scale);
+    Q_INVOKABLE void setSubPos(int pos);
+    Q_INVOKABLE void resetSubtitleStudio();
+
     [[nodiscard]] Q_INVOKABLE QVariantMap queryPlaybackStats() const;
     [[nodiscard]] Q_INVOKABLE QString chapterTitleAt(double seconds) const;
     [[nodiscard]] Q_INVOKABLE QString formatSeconds(double seconds) const;
@@ -126,6 +214,9 @@ signals:
     void chaptersChanged();
     void currentChapterChanged();
     void abLoopChanged();
+    void videoStudioChanged();
+    void audioStudioChanged();
+    void subtitleStudioChanged();
     void fileLoaded();
     void mediaFinished();
     void playbackError(const QString &message);
@@ -145,6 +236,7 @@ private:
         TrackList,
         Aid,
         Sid,
+        SecondarySid,
         ChapterList,
         Chapter,
         AbLoopA,
@@ -159,6 +251,11 @@ private:
     void startPlayback(const QString &resolvedSource);
     void refreshTrackList();
     void refreshChapterList();
+    void applyAudioFilters();
+    void applyVideoFilters();
+    void setIntProp(const char *name, int value);
+    void setDoubleProp(const char *name, double value);
+    [[nodiscard]] QString materializeShader(const QString &presetName) const;
 
     MpvHandlePtr m_mpv;
     void *m_nativeDisplay = nullptr;
@@ -182,10 +279,36 @@ private:
     QVariantList m_subtitleTracks;
     int m_activeAudioId = 0;
     int m_activeSubtitleId = 0;
+    int m_activeSecondarySubtitleId = 0;
     QVariantList m_chapters;
     int m_currentChapter = -1;
     double m_abLoopA = -1.0;
     double m_abLoopB = -1.0;
+
+    // Video Studio state
+    int m_brightness = 0;
+    int m_contrast = 0;
+    int m_saturation = 0;
+    int m_gamma = 0;
+    int m_hue = 0;
+    QString m_aspectRatio = QStringLiteral("auto");
+    double m_videoZoom = 0.0;
+    int m_videoRotate = 0;
+    bool m_flipHorizontal = false;
+    bool m_flipVertical = false;
+    bool m_deband = false;
+    QString m_shaderPreset = QStringLiteral("none");
+
+    // Audio Studio state
+    std::array<double, FilterBuilder::kEqBandCount> m_eqBands{};
+    QString m_eqPreset = QStringLiteral("flat");
+    bool m_loudnessNorm = false;
+    double m_audioDelay = 0.0;
+
+    // Subtitle Studio state
+    double m_subDelay = 0.0;
+    double m_subScale = 1.0;
+    int m_subPos = 100;
 };
 
 } // namespace smp
