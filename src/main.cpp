@@ -3,6 +3,8 @@
 #include "engine/VideoSurface.hpp"
 #include "library/HistoryStore.hpp"
 #include "library/PlaylistModel.hpp"
+#include "media/AlbumArtProvider.hpp"
+#include "media/ClipExporter.hpp"
 #include "media/ThumbnailProvider.hpp"
 
 #include <QCommandLineOption>
@@ -93,6 +95,12 @@ int main(int argc, char *argv[])
         0,
         "WindowController",
         QStringLiteral("WindowController is owned by the application."));
+    qmlRegisterUncreatableType<smp::ClipExporter>(
+        "SourceMediaPlayer",
+        1,
+        0,
+        "ClipExporter",
+        QStringLiteral("ClipExporter is owned by the application."));
 
     // Declare controller before engine so QML/VideoSurface/mpv_render_context
     // are destroyed before MpvController tears down mpv_handle.
@@ -102,6 +110,7 @@ int main(int argc, char *argv[])
         QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/history.db");
     smp::HistoryStore historyStore(dbPath);
     smp::WindowController windowController;
+    smp::ClipExporter clipExporter;
 
     QObject::connect(
         &playlistModel,
@@ -111,11 +120,13 @@ int main(int argc, char *argv[])
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("thumbnails"), new smp::ThumbnailProvider());
+    engine.addImageProvider(QStringLiteral("albumart"), new smp::AlbumArtProvider());
     engine.setInitialProperties({
         {QStringLiteral("mpvController"), QVariant::fromValue(&mpvController)},
         {QStringLiteral("playlistModel"), QVariant::fromValue(&playlistModel)},
         {QStringLiteral("historyStore"), QVariant::fromValue(&historyStore)},
-        {QStringLiteral("windowController"), QVariant::fromValue(&windowController)}
+        {QStringLiteral("windowController"), QVariant::fromValue(&windowController)},
+        {QStringLiteral("clipExporter"), QVariant::fromValue(&clipExporter)}
     });
 
     QObject::connect(

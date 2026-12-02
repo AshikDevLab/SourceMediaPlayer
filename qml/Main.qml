@@ -11,6 +11,7 @@ ApplicationWindow {
     required property PlaylistModel playlistModel
     required property HistoryStore historyStore
     required property WindowController windowController
+    required property ClipExporter clipExporter
 
     property bool hudActive: true
     property bool playlistOpen: false
@@ -231,6 +232,12 @@ ApplicationWindow {
             root.showToast(message, true)
         }
 
+        function onScreenshotSaved(path) {
+            const parts = path.split("/")
+            const name = parts.length > 0 ? parts[parts.length - 1] : path
+            root.showToast("Screenshot saved: " + name, false)
+        }
+
         function onMediaFinished() {
             if (root.trackedPath.length > 0 && root.trackedDur > 0.0) {
                 root.historyStore.saveProgress(
@@ -240,6 +247,20 @@ ApplicationWindow {
                     root.trackedDur)
             }
             root.playlistModel.next(true)
+        }
+    }
+
+    Connections {
+        target: root.clipExporter
+
+        function onExportFinished(outputPath) {
+            const parts = outputPath.split("/")
+            const name = parts.length > 0 ? parts[parts.length - 1] : outputPath
+            root.showToast("Saved clip: " + name, false)
+        }
+
+        function onExportFailed(error) {
+            root.showToast(error, true)
         }
     }
 
@@ -256,6 +277,7 @@ ApplicationWindow {
         onTriggered: {
             if (root.mpvController.hasMedia
                 && !root.mpvController.paused
+                && !root.mpvController.isAudioOnly
                 && !playerHud.interacting
                 && !titleBar.interacting
                 && !playlistDrawer.interacting
@@ -323,6 +345,12 @@ ApplicationWindow {
     OpenUrlDialog {
         id: openUrlDialog
         onUrlSubmitted: url => root.playlistModel.openFromPath(url)
+    }
+
+    ClipExportDialog {
+        id: clipExportDialog
+        mpvController: root.mpvController
+        clipExporter: root.clipExporter
     }
 
     // Keyboard shortcuts
@@ -535,6 +563,32 @@ ApplicationWindow {
         sequence: "B"
         onActivated: root.addCurrentBookmark()
     }
+    Shortcut {
+        sequence: "Ctrl+S"
+        onActivated: {
+            if (!root.mpvController.hasMedia) {
+                return
+            }
+            if (root.mpvController.isAudioOnly) {
+                root.showToast("Screenshots require a video track", false)
+            } else {
+                root.mpvController.takeScreenshot()
+            }
+        }
+    }
+    Shortcut {
+        sequence: "Ctrl+E"
+        onActivated: {
+            if (!root.mpvController.hasMedia) {
+                return
+            }
+            if (playerHud.isLocalMedia) {
+                clipExportDialog.openForCurrentMedia()
+            } else {
+                root.showToast("Clip trimming requires a local media file", false)
+            }
+        }
+    }
 
     // Main video canvas
     VideoSurface {
@@ -569,6 +623,20 @@ ApplicationWindow {
             const delta = wheel.angleDelta.y > 0 ? 5 : -5
             root.mpvController.adjustVolume(delta)
             root.showToast("Volume " + Math.round(root.mpvController.volume) + "%", false)
+            root.revealHud()
+        }
+    }
+
+    // Audiophile Music Mode backdrop + cover art + visualizer
+    MusicView {
+        id: musicView
+        anchors.fill: parent
+        mpvController: root.mpvController
+        miniMode: root.miniMode
+        onOpenEqualizerRequested: {
+            studioDrawer.activeTab = 1
+            root.studioOpen = true
+            root.playlistOpen = false
             root.revealHud()
         }
     }
@@ -699,7 +767,7 @@ ApplicationWindow {
         miniMode: root.miniMode
         isFullscreen: root.isFullscreen
         isMaximized: root.isMaximized
-        opacity: (root.hudActive || !root.mpvController.hasMedia) ? 1.0 : 0.0
+        opacity: (root.hudActive || !root.mpvController.hasMedia || root.mpvController.isAudioOnly) ? 1.0 : 0.0
         visible: opacity > 0.01
 
         Behavior on opacity { NumberAnimation { duration: Theme.animNormal } }
@@ -791,7 +859,7 @@ ApplicationWindow {
         miniMode: root.miniMode
         isFullscreen: root.isFullscreen
         currentBookmarks: root.currentBookmarks
-        opacity: (root.hudActive || !root.mpvController.hasMedia || root.playlistOpen || root.studioOpen) ? 1.0 : 0.0
+        opacity: (root.hudActive || !root.mpvController.hasMedia || root.mpvController.isAudioOnly || root.playlistOpen || root.studioOpen) ? 1.0 : 0.0
         visible: opacity > 0.01
 
         Behavior on opacity { NumberAnimation { duration: Theme.animNormal } }
@@ -820,6 +888,16 @@ ApplicationWindow {
             }
         }
         onAddBookmarkRequested: root.addCurrentBookmark()
+        onTakeScreenshotRequested: {
+            if (root.mpvController.hasMedia && !root.mpvController.isAudioOnly) {
+                root.mpvController.takeScreenshot()
+            }
+        }
+        onOpenClipTrimmerRequested: {
+            if (root.mpvController.hasMedia && playerHud.isLocalMedia) {
+                clipExportDialog.openForCurrentMedia()
+            }
+        }
         onToggleFullscreenRequested: root.toggleFullscreen()
         onExitMiniModeRequested: root.toggleMiniMode()
         onHoverActivity: root.revealHud()

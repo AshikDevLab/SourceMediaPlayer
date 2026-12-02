@@ -39,6 +39,8 @@ Item {
     signal toggleStatsRequested()
     signal abLoopCycleRequested()
     signal addBookmarkRequested()
+    signal takeScreenshotRequested()
+    signal openClipTrimmerRequested()
     signal toggleFullscreenRequested()
     signal exitMiniModeRequested()
     signal hoverActivity()
@@ -223,7 +225,9 @@ Item {
 
                 Rectangle {
                     id: hoverPreviewCard
-                    readonly property bool showThumb: hud.isLocalMedia && !hud.miniMode && thumbImage.status === Image.Ready
+                    readonly property bool showThumb: hud.isLocalMedia && !hud.miniMode
+                                                      && !hud.mpvController.isAudioOnly
+                                                      && thumbImage.status === Image.Ready
                     visible: seekHoverArea.containsMouse && hud.mpvController.duration > 0.0
                     x: Math.max(0, Math.min(parent.width - width, seekHoverArea.mouseX - width / 2))
                     y: -height - 12
@@ -249,7 +253,9 @@ Item {
                             asynchronous: true
                             cache: false
                             fillMode: Image.PreserveAspectFit
-                            source: (seekHoverArea.containsMouse && hud.isLocalMedia && !hud.miniMode && hud.mpvController.duration > 0.0)
+                            source: (seekHoverArea.containsMouse && hud.isLocalMedia
+                                     && !hud.miniMode && !hud.mpvController.isAudioOnly
+                                     && hud.mpvController.duration > 0.0)
                                     ? ("image://thumbnails/" + seekHoverArea.bucketSeconds
                                        + "?path=" + encodeURIComponent(hud.mpvController.currentPath))
                                     : ""
@@ -618,6 +624,18 @@ Item {
                         onClicked: hud.abLoopCycleRequested()
                     }
 
+                    // Contextual Lossless Clip Trimmer (appears when A-B loop is set on local files)
+                    IconButton {
+                        visible: !hud.miniMode && hud.isLocalMedia && hud.mpvController.abLoopActive
+                        iconName: "scissors"
+                        buttonSize: 32
+                        iconSize: 17
+                        active: true
+                        activeColor: Theme.boostWarning
+                        toolTipText: "Trim A–B Loop Losslessly (Ctrl+E)"
+                        onClicked: hud.openClipTrimmerRequested()
+                    }
+
                     // Bookmarks
                     IconButton {
                         visible: !hud.miniMode
@@ -778,6 +796,34 @@ Item {
                                     onClicked: {
                                         openPopup.close()
                                         hud.openUrlRequested()
+                                    }
+                                }
+
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    Layout.topMargin: 2
+                                    Layout.bottomMargin: 2
+                                    height: 1
+                                    color: Theme.borderSubtle
+                                }
+
+                                MenuOptionItem {
+                                    Layout.fillWidth: true
+                                    enabled: hud.mpvController.hasMedia && !hud.mpvController.isAudioOnly
+                                    text: "Take Screenshot (Ctrl+S)"
+                                    onClicked: {
+                                        openPopup.close()
+                                        hud.takeScreenshotRequested()
+                                    }
+                                }
+
+                                MenuOptionItem {
+                                    Layout.fillWidth: true
+                                    enabled: hud.mpvController.hasMedia && hud.isLocalMedia
+                                    text: "Lossless Clip Trimmer… (Ctrl+E)"
+                                    onClicked: {
+                                        openPopup.close()
+                                        hud.openClipTrimmerRequested()
                                     }
                                 }
                             }

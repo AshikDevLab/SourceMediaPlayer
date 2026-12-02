@@ -28,6 +28,10 @@ class MpvController : public QObject {
     Q_PROPERTY(QString mediaTitle READ mediaTitle NOTIFY mediaTitleChanged)
     Q_PROPERTY(QString currentPath READ currentPath NOTIFY currentPathChanged)
     Q_PROPERTY(bool hasMedia READ hasMedia NOTIFY hasMediaChanged)
+    Q_PROPERTY(bool isAudioOnly READ isAudioOnly NOTIFY audioOnlyChanged)
+    Q_PROPERTY(QString artist READ artist NOTIFY metadataChanged)
+    Q_PROPERTY(QString album READ album NOTIFY metadataChanged)
+    Q_PROPERTY(QString audioSpecSummary READ audioSpecSummary NOTIFY metadataChanged)
     Q_PROPERTY(bool eofReached READ eofReached NOTIFY eofReachedChanged)
     Q_PROPERTY(QString formattedPosition READ formattedPosition NOTIFY positionChanged)
     Q_PROPERTY(QString formattedDuration READ formattedDuration NOTIFY durationChanged)
@@ -61,6 +65,7 @@ class MpvController : public QObject {
     Q_PROPERTY(QString eqPreset READ eqPreset NOTIFY audioStudioChanged)
     Q_PROPERTY(bool loudnessNorm READ loudnessNorm WRITE setLoudnessNorm NOTIFY audioStudioChanged)
     Q_PROPERTY(double audioDelay READ audioDelay WRITE setAudioDelay NOTIFY audioStudioChanged)
+    Q_PROPERTY(QString replayGainMode READ replayGainMode WRITE setReplayGainMode NOTIFY audioStudioChanged)
 
     // Subtitle Studio
     Q_PROPERTY(double subDelay READ subDelay WRITE setSubDelay NOTIFY subtitleStudioChanged)
@@ -83,6 +88,10 @@ public:
     [[nodiscard]] QString mediaTitle() const { return m_mediaTitle; }
     [[nodiscard]] QString currentPath() const { return m_currentPath; }
     [[nodiscard]] bool hasMedia() const noexcept { return m_hasMedia; }
+    [[nodiscard]] bool isAudioOnly() const noexcept { return m_isAudioOnly; }
+    [[nodiscard]] QString artist() const { return m_artist; }
+    [[nodiscard]] QString album() const { return m_album; }
+    [[nodiscard]] QString audioSpecSummary() const { return m_audioSpecSummary; }
     [[nodiscard]] bool eofReached() const noexcept { return m_eofReached; }
     [[nodiscard]] bool renderReady() const noexcept { return m_renderReady; }
     [[nodiscard]] QString pendingMedia() const { return m_pendingMedia; }
@@ -121,6 +130,7 @@ public:
     [[nodiscard]] QString eqPreset() const { return m_eqPreset; }
     [[nodiscard]] bool loudnessNorm() const noexcept { return m_loudnessNorm; }
     [[nodiscard]] double audioDelay() const noexcept { return m_audioDelay; }
+    [[nodiscard]] QString replayGainMode() const { return m_replayGainMode; }
 
     // Subtitle Studio getters
     [[nodiscard]] double subDelay() const noexcept { return m_subDelay; }
@@ -185,6 +195,7 @@ public:
     Q_INVOKABLE void setLoudnessNorm(bool enabled);
     Q_INVOKABLE void setAudioDelay(double seconds);
     Q_INVOKABLE void adjustAudioDelay(double deltaSeconds);
+    Q_INVOKABLE void setReplayGainMode(const QString &mode);
     Q_INVOKABLE void resetAudioStudio();
 
     // Subtitle Studio controls
@@ -194,6 +205,7 @@ public:
     Q_INVOKABLE void setSubPos(int pos);
     Q_INVOKABLE void resetSubtitleStudio();
 
+    Q_INVOKABLE QString takeScreenshot();
     [[nodiscard]] Q_INVOKABLE QVariantMap queryPlaybackStats() const;
     [[nodiscard]] Q_INVOKABLE QString chapterTitleAt(double seconds) const;
     [[nodiscard]] Q_INVOKABLE QString formatSeconds(double seconds) const;
@@ -208,6 +220,9 @@ signals:
     void mediaTitleChanged();
     void currentPathChanged();
     void hasMediaChanged();
+    void audioOnlyChanged();
+    void metadataChanged();
+    void screenshotSaved(const QString &path);
     void eofReachedChanged();
     void tracksChanged();
     void activeTracksChanged();
@@ -240,7 +255,8 @@ private:
         ChapterList,
         Chapter,
         AbLoopA,
-        AbLoopB
+        AbLoopB,
+        Metadata
     };
 
     static void onMpvWakeup(void *ctx);
@@ -251,6 +267,7 @@ private:
     void startPlayback(const QString &resolvedSource);
     void refreshTrackList();
     void refreshChapterList();
+    void refreshMetadata();
     void applyAudioFilters();
     void applyVideoFilters();
     void setIntProp(const char *name, int value);
@@ -271,6 +288,11 @@ private:
     QString m_currentPath;
     bool m_idleActive = true;
     bool m_hasMedia = false;
+    bool m_isAudioOnly = false;
+    QString m_artist;
+    QString m_album;
+    QString m_audioSpecSummary;
+    QString m_pendingScreenshotPath;
     bool m_eofReached = false;
     bool m_renderReady = false;
     bool m_needsVideoReinit = false;
@@ -304,6 +326,7 @@ private:
     QString m_eqPreset = QStringLiteral("flat");
     bool m_loudnessNorm = false;
     double m_audioDelay = 0.0;
+    QString m_replayGainMode = QStringLiteral("no");
 
     // Subtitle Studio state
     double m_subDelay = 0.0;

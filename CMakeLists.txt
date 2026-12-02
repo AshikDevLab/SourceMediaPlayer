@@ -91,7 +91,13 @@ target_link_libraries(smp_library PUBLIC
 smp_enable_strict_warnings(smp_library)
 
 add_library(smp_media STATIC
+    src/media/AlbumArtProvider.hpp
+    src/media/AlbumArtProvider.cpp
+    src/media/ClipExporter.hpp
+    src/media/ClipExporter.cpp
     src/media/FfmpegTypes.hpp
+    src/media/MediaInspector.hpp
+    src/media/MediaInspector.cpp
     src/media/ThumbnailExtractor.hpp
     src/media/ThumbnailExtractor.cpp
     src/media/ThumbnailProvider.hpp
@@ -104,6 +110,7 @@ target_include_directories(smp_media PUBLIC
 
 target_link_libraries(smp_media PUBLIC
     Qt6::Core
+    Qt6::Concurrent
     Qt6::Gui
     Qt6::Quick
     PkgConfig::FFMPEG
@@ -130,11 +137,14 @@ set_source_files_properties(qml/panels/PlaylistDrawer.qml PROPERTIES QT_RESOURCE
 set_source_files_properties(qml/panels/StudioDrawer.qml PROPERTIES QT_RESOURCE_ALIAS StudioDrawer.qml)
 set_source_files_properties(qml/overlays/OpenUrlDialog.qml PROPERTIES QT_RESOURCE_ALIAS OpenUrlDialog.qml)
 set_source_files_properties(qml/overlays/StatsHud.qml PROPERTIES QT_RESOURCE_ALIAS StatsHud.qml)
+set_source_files_properties(qml/overlays/MusicView.qml PROPERTIES QT_RESOURCE_ALIAS MusicView.qml)
+set_source_files_properties(qml/overlays/ClipExportDialog.qml PROPERTIES QT_RESOURCE_ALIAS ClipExportDialog.qml)
 
 set(SMP_ICON_NAMES
     play pause prev next
     volume-high volume-low volume-mute
     subtitles audio loop bookmark stats playlist folder-open sliders
+    camera scissors music
     fullscreen fullscreen-exit
     pin mini minimize maximize restore close
     shuffle repeat trash
@@ -165,6 +175,8 @@ qt_add_qml_module(sourcemediaplayer
         qml/panels/StudioDrawer.qml
         qml/overlays/OpenUrlDialog.qml
         qml/overlays/StatsHud.qml
+        qml/overlays/MusicView.qml
+        qml/overlays/ClipExportDialog.qml
     RESOURCES
         ${SMP_ICON_FILES}
         resources/shaders/cinema_sharpen.glsl
@@ -257,3 +269,13 @@ target_link_libraries(test_filter_builder PRIVATE
 )
 smp_enable_strict_warnings(test_filter_builder)
 add_test(NAME test_filter_builder COMMAND test_filter_builder)
+
+add_executable(test_clip_exporter
+    tests/test_clip_exporter.cpp
+)
+target_link_libraries(test_clip_exporter PRIVATE
+    smp_media
+    Qt6::Test
+)
+smp_enable_strict_warnings(test_clip_exporter)
+add_test(NAME test_clip_exporter COMMAND test_clip_exporter)

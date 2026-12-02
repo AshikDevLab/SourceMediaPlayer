@@ -2,11 +2,13 @@
 
 #include <QByteArray>
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QMetaObject>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QStringList>
 #include <QUrl>
@@ -26,6 +28,7 @@ constexpr double kMinVolume = 0.0;
 constexpr double kMaxVolume = 200.0;
 constexpr double kMinSpeed = 0.25;
 constexpr double kMaxSpeed = 4.0;
+constexpr std::uint64_t kScreenshotReplyId = 0x534D5001ULL;
 
 QString getMpvString(mpv_handle *handle, const char *name)
 {
@@ -68,6 +71,42 @@ QString nodeToString(const mpv_node *node)
 {
     if (node != nullptr && node->format == MPV_FORMAT_STRING && node->u.string != nullptr) {
         return QString::fromUtf8(node->u.string);
+    }
+    return {};
+}
+
+const mpv_node *findMapValueCaseInsensitive(const mpv_node_list *map, const char *key)
+{
+    if (map == nullptr || key == nullptr) {
+        return nullptr;
+    }
+    const QLatin1String target(key);
+    for (int i = 0; i < map->num; ++i) {
+        if (map->keys != nullptr && map->keys[i] != nullptr
+            && QString::fromUtf8(map->keys[i]).compare(target, Qt::CaseInsensitive) == 0) {
+            return &map->values[i];
+        }
+    }
+    return nullptr;
+}
+
+QString formatBitDepthLabel(const QString &sampleFmt)
+{
+    const QString fmt = sampleFmt.trimmed().toLower();
+    if (fmt.startsWith(QLatin1String("s16")) || fmt.startsWith(QLatin1String("u8"))) {
+        return fmt.startsWith(QLatin1String("u8")) ? QStringLiteral("8-bit") : QStringLiteral("16-bit");
+    }
+    if (fmt.startsWith(QLatin1String("s24"))) {
+        return QStringLiteral("24-bit");
+    }
+    if (fmt.startsWith(QLatin1String("s32"))) {
+        return QStringLiteral("32-bit");
+    }
+    if (fmt.startsWith(QLatin1String("float")) || fmt.startsWith(QLatin1String("flt"))) {
+        return QStringLiteral("32-bit float");
+    }
+    if (fmt.startsWith(QLatin1String("dbl"))) {
+        return QStringLiteral("64-bit float");
     }
     return {};
 }
@@ -158,6 +197,10 @@ MpvController::MpvController(QObject *parent)
     setMpvOption(m_mpv.get(), "vo", "libmpv");
     setMpvOption(m_mpv.get(), "hwdec", "auto-safe");
     setMpvOption(m_mpv.get(), "keep-open", "yes");
+    setMpvOption(m_mpv.get(), "gapless-audio", "yes");
+    setMpvOption(m_mpv.get(), "replaygain", "no");
+    setMpvOption(m_mpv.get(), "screenshot-format", "png");
+    setMpvOption(m_mpv.get(), "screenshot-png-compression", "4");
     setMpvOption(m_mpv.get(), "audio-pitch-correction", "yes");
     setMpvOption(m_mpv.get(), "volume-max", "200");
     setMpvOption(m_mpv.get(), "ytdl", "yes");
@@ -190,6 +233,7 @@ MpvController::MpvController(QObject *parent)
     observeMpvProp(m_mpv.get(), "chapter", MPV_FORMAT_INT64, static_cast<std::uint64_t>(ObservedProp::Chapter));
     observeMpvProp(m_mpv.get(), "ab-loop-a", MPV_FORMAT_DOUBLE, static_cast<std::uint64_t>(ObservedProp::AbLoopA));
     observeMpvProp(m_mpv.get(), "ab-loop-b", MPV_FORMAT_DOUBLE, static_cast<std::uint64_t>(ObservedProp::AbLoopB));
+    observeMpvProp(m_mpv.get(), "metadata", MPV_FORMAT_NONE, static_cast<std::uint64_t>(ObservedProp::Metadata));
 
     mpv_set_wakeup_callback(m_mpv.get(), &MpvController::onMpvWakeup, this);
 }
@@ -970,15 +1014,37 @@ void MpvController::adjustAudioDelay(double deltaSeconds)
     }
 }
 
+void MpvController::setReplayGainMode(const QString &mode)
+{
+    const QString cleaned = mode.trimmed().toLower();
+    const QString normalized = (cleaned == QLatin1String("track") || cleaned == QLatin1String("album"))
+        ? cleaned
+        : QStringLiteral("no");
+    if (m_replayGainMode == normalized) {
+        return;
+    }
+
+    m_replayGainMode = normalized;
+    if (m_mpv) {
+        const QByteArray val = normalized.toUtf8();
+        const char *raw = val.constData();
+        mpv_set_property_async(m_mpv.get(), 0, "replaygain", MPV_FORMAT_STRING, &raw);
+    }
+    emit audioStudioChanged();
+}
+
 void MpvController::resetAudioStudio()
 {
     m_eqBands.fill(0.0);
     m_eqPreset = QStringLiteral("flat");
     m_loudnessNorm = false;
     m_audioDelay = 0.0;
+    m_replayGainMode = QStringLiteral("no");
     if (m_mpv) {
         applyAudioFilters();
         setDoubleProp("audio-delay", 0.0);
+        const char *noRg = "no";
+        mpv_set_property_async(m_mpv.get(), 0, "replaygain", MPV_FORMAT_STRING, &noRg);
     }
     emit audioStudioChanged();
 }
@@ -1040,6 +1106,47 @@ void MpvController::resetSubtitleStudio()
         setIntProp("sub-pos", 100);
     }
     emit subtitleStudioChanged();
+}
+
+QString MpvController::takeScreenshot()
+{
+    if (!m_mpv || !m_hasMedia || m_isAudioOnly) {
+        return {};
+    }
+
+    QString baseDir = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
+    if (baseDir.isEmpty()) {
+        baseDir = QDir::homePath() + QStringLiteral("/Pictures");
+    }
+    const QString shotDir = baseDir + QStringLiteral("/SourceMediaPlayer");
+    if (!QDir().mkpath(shotDir)) {
+        emit playbackError(QStringLiteral("Unable to create screenshot folder: %1").arg(shotDir));
+        return {};
+    }
+
+    QString stem = m_mediaTitle.trimmed();
+    if (stem.isEmpty() && !m_currentPath.isEmpty()) {
+        stem = QFileInfo(m_currentPath).completeBaseName();
+    }
+    stem.replace(QRegularExpression(QStringLiteral("[\\\\/:*?\"<>|\\s]+")), QStringLiteral("_"));
+    stem.truncate(48);
+    if (stem.isEmpty()) {
+        stem = QStringLiteral("capture");
+    }
+
+    const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_HHmmss_zzz"));
+    const QString destPath = QStringLiteral("%1/SMP_%2_%3.png").arg(shotDir, stem, stamp);
+    m_pendingScreenshotPath = destPath;
+
+    const QByteArray utf8 = destPath.toUtf8();
+    const char *cmd[] = {"screenshot-to-file", utf8.constData(), "subtitles", nullptr};
+    if (mpv_command_async(m_mpv.get(), kScreenshotReplyId, cmd) < 0) {
+        m_pendingScreenshotPath.clear();
+        emit playbackError(QStringLiteral("Failed to dispatch screenshot capture."));
+        return {};
+    }
+
+    return destPath;
 }
 
 QVariantMap MpvController::queryPlaybackStats() const
@@ -1122,7 +1229,19 @@ void MpvController::processEvents()
         case MPV_EVENT_FILE_LOADED:
             refreshTrackList();
             refreshChapterList();
+            refreshMetadata();
             emit fileLoaded();
+            break;
+        case MPV_EVENT_COMMAND_REPLY:
+            if (event->reply_userdata == kScreenshotReplyId) {
+                const QString savedPath = std::exchange(m_pendingScreenshotPath, {});
+                if (event->error >= 0 && !savedPath.isEmpty()) {
+                    emit screenshotSaved(savedPath);
+                } else {
+                    const char *errStr = mpv_error_string(event->error);
+                    emit playbackError(QStringLiteral("Screenshot failed: %1").arg(QString::fromUtf8(errStr)));
+                }
+            }
             break;
         case MPV_EVENT_END_FILE: {
             const auto *endFile = static_cast<const mpv_event_end_file *>(event->data);
@@ -1174,6 +1293,8 @@ void MpvController::handlePropertyChange(const mpv_event_property *prop, std::ui
         } else if (propId == ObservedProp::AbLoopB && m_abLoopB >= 0.0) {
             m_abLoopB = -1.0;
             emit abLoopChanged();
+        } else if (propId == ObservedProp::Metadata) {
+            refreshMetadata();
         } else if (propId == ObservedProp::Aid && m_activeAudioId != 0) {
             m_activeAudioId = 0;
             emit activeTracksChanged();
@@ -1347,6 +1468,9 @@ void MpvController::handlePropertyChange(const mpv_event_property *prop, std::ui
         }
         break;
     }
+    case ObservedProp::Metadata:
+        refreshMetadata();
+        break;
     }
 }
 
@@ -1363,6 +1487,7 @@ void MpvController::refreshTrackList()
 
     QVariantList audio;
     QVariantList subtitles;
+    bool hasRealVideo = false;
 
     if (guard.node.format == MPV_FORMAT_NODE_ARRAY && guard.node.u.list != nullptr) {
         const mpv_node_list *arr = guard.node.u.list;
@@ -1373,6 +1498,16 @@ void MpvController::refreshTrackList()
             }
             const mpv_node_list *map = item.u.list;
             const QString type = nodeToString(findMapValue(map, "type"));
+            if (type == QLatin1String("video")) {
+                const mpv_node *artNode = findMapValue(map, "albumart");
+                const bool isAlbumArt = artNode != nullptr
+                    && artNode->format == MPV_FORMAT_FLAG
+                    && artNode->u.flag != 0;
+                if (!isAlbumArt) {
+                    hasRealVideo = true;
+                }
+                continue;
+            }
             if (type != QLatin1String("audio") && type != QLatin1String("sub")) {
                 continue;
             }
@@ -1410,6 +1545,75 @@ void MpvController::refreshTrackList()
         m_audioTracks = std::move(audio);
         m_subtitleTracks = std::move(subtitles);
         emit tracksChanged();
+    }
+
+    const bool audioOnly = m_hasMedia && !m_audioTracks.isEmpty() && !hasRealVideo;
+    if (m_isAudioOnly != audioOnly) {
+        m_isAudioOnly = audioOnly;
+        emit audioOnlyChanged();
+    }
+
+    refreshMetadata();
+}
+
+void MpvController::refreshMetadata()
+{
+    if (!m_mpv || !m_hasMedia) {
+        return;
+    }
+
+    QString artist;
+    QString album;
+    MpvNodeGuard metaGuard;
+    if (mpv_get_property(m_mpv.get(), "metadata", MPV_FORMAT_NODE, &metaGuard.node) >= 0
+        && metaGuard.node.format == MPV_FORMAT_NODE_MAP
+        && metaGuard.node.u.list != nullptr) {
+        const mpv_node_list *map = metaGuard.node.u.list;
+        artist = nodeToString(findMapValueCaseInsensitive(map, "artist")).trimmed();
+        if (artist.isEmpty()) {
+            artist = nodeToString(findMapValueCaseInsensitive(map, "album_artist")).trimmed();
+        }
+        album = nodeToString(findMapValueCaseInsensitive(map, "album")).trimmed();
+    }
+
+    QStringList specParts;
+    const QString codec = getMpvString(m_mpv.get(), "audio-codec-name").trimmed();
+    if (!codec.isEmpty()) {
+        specParts.append(codec.toUpper());
+    }
+
+    const qint64 sampleRate = getMpvInt(m_mpv.get(), "audio-params/samplerate");
+    if (sampleRate > 0) {
+        const double khz = static_cast<double>(sampleRate) / 1000.0;
+        if (std::abs(khz - std::round(khz)) < 0.05) {
+            specParts.append(QStringLiteral("%1 kHz").arg(qRound(khz)));
+        } else {
+            specParts.append(QStringLiteral("%1 kHz").arg(QString::number(khz, 'f', 1)));
+        }
+    }
+
+    const QString bitDepth = formatBitDepthLabel(getMpvString(m_mpv.get(), "audio-params/format"));
+    if (!bitDepth.isEmpty()) {
+        specParts.append(bitDepth);
+    }
+
+    QString channels = getMpvString(m_mpv.get(), "audio-params/channels").trimmed();
+    if (!channels.isEmpty()) {
+        channels[0] = channels[0].toUpper();
+        specParts.append(channels);
+    }
+
+    const double bitrateKbps = getMpvDouble(m_mpv.get(), "audio-bitrate") / 1000.0;
+    if (bitrateKbps > 1.0) {
+        specParts.append(QStringLiteral("%1 kbps").arg(qRound(bitrateKbps)));
+    }
+
+    const QString summary = specParts.join(QStringLiteral(" • "));
+    if (m_artist != artist || m_album != album || m_audioSpecSummary != summary) {
+        m_artist = artist;
+        m_album = album;
+        m_audioSpecSummary = summary;
+        emit metadataChanged();
     }
 }
 
@@ -1478,6 +1682,15 @@ void MpvController::updateHasMedia()
             m_currentChapter = -1;
             m_abLoopA = -1.0;
             m_abLoopB = -1.0;
+            m_pendingScreenshotPath.clear();
+
+            const bool hadAudioOnly = m_isAudioOnly;
+            const bool hadMeta = !m_artist.isEmpty() || !m_album.isEmpty() || !m_audioSpecSummary.isEmpty();
+            m_isAudioOnly = false;
+            m_artist.clear();
+            m_album.clear();
+            m_audioSpecSummary.clear();
+
             emit positionChanged();
             emit durationChanged();
             emit eofReachedChanged();
@@ -1486,6 +1699,12 @@ void MpvController::updateHasMedia()
             emit chaptersChanged();
             emit currentChapterChanged();
             emit abLoopChanged();
+            if (hadAudioOnly) {
+                emit audioOnlyChanged();
+            }
+            if (hadMeta) {
+                emit metadataChanged();
+            }
         }
         emit hasMediaChanged();
     }

@@ -3,8 +3,10 @@
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
+#include <libavutil/dict.h>
 #include <libavutil/frame.h>
 #include <libavutil/imgutils.h>
+#include <libavutil/mathematics.h>
 #include <libswscale/swscale.h>
 }
 
@@ -22,6 +24,20 @@ struct AVFormatContextDeleter {
     }
 };
 using AVFormatContextPtr = std::unique_ptr<AVFormatContext, AVFormatContextDeleter>;
+
+/// RAII deleter for AVFormatContext allocated via avformat_alloc_output_context2.
+struct AVOutputFormatContextDeleter {
+    void operator()(AVFormatContext *ctx) const noexcept
+    {
+        if (ctx != nullptr) {
+            if (ctx->oformat != nullptr && (ctx->oformat->flags & AVFMT_NOFILE) == 0 && ctx->pb != nullptr) {
+                avio_closep(&ctx->pb);
+            }
+            avformat_free_context(ctx);
+        }
+    }
+};
+using AVOutputFormatContextPtr = std::unique_ptr<AVFormatContext, AVOutputFormatContextDeleter>;
 
 /// RAII deleter for AVCodecContext allocated via avcodec_alloc_context3.
 struct AVCodecContextDeleter {

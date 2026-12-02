@@ -24,6 +24,12 @@ private slots:
         QCOMPARE(controller.muted(), false);
         QCOMPARE(controller.speed(), 1.0);
         QCOMPARE(controller.hasMedia(), false);
+        QCOMPARE(controller.isAudioOnly(), false);
+        QVERIFY(controller.artist().isEmpty());
+        QVERIFY(controller.album().isEmpty());
+        QVERIFY(controller.audioSpecSummary().isEmpty());
+        QCOMPARE(controller.replayGainMode(), QStringLiteral("no"));
+        QVERIFY(controller.takeScreenshot().isEmpty());
         QCOMPARE(controller.eofReached(), false);
         QCOMPARE(controller.formattedPosition(), QStringLiteral("00:00"));
         QCOMPARE(controller.formattedDuration(), QStringLiteral("00:00"));
@@ -116,10 +122,17 @@ private slots:
         QCOMPARE(controller.eqPreset(), QStringLiteral("custom"));
         controller.setAudioDelay(-10.0);
         QCOMPARE(controller.audioDelay(), -5.0);
+        controller.setReplayGainMode(QStringLiteral("track"));
+        QCOMPARE(controller.replayGainMode(), QStringLiteral("track"));
+        controller.setReplayGainMode(QStringLiteral("invalid-mode"));
+        QCOMPARE(controller.replayGainMode(), QStringLiteral("no"));
+        controller.setReplayGainMode(QStringLiteral("ALBUM"));
+        QCOMPARE(controller.replayGainMode(), QStringLiteral("album"));
         controller.resetAudioStudio();
         QCOMPARE(controller.eqBands().at(0).toDouble(), 0.0);
         QCOMPARE(controller.eqPreset(), QStringLiteral("flat"));
         QCOMPARE(controller.audioDelay(), 0.0);
+        QCOMPARE(controller.replayGainMode(), QStringLiteral("no"));
 
         controller.setSubScale(5.0);
         QCOMPARE(controller.subScale(), 2.5);

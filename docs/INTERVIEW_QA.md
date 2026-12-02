@@ -287,3 +287,49 @@ A living engineering study guide grounded directly in the **SourceMediaPlayer** 
 - **Relevant Files & Concepts**:
   - [`src/engine/MpvController.cpp`](../src/engine/MpvController.cpp), [`qml/panels/StudioDrawer.qml`](../qml/panels/StudioDrawer.qml)
   - Concepts: Dual subtitles (`secondary-sid`), `libass` FBO compositing, live subtitle sync.
+
+---
+
+## Milestone 3A — Audiophile Music Mode, Lossless Clip Trimmer & Screenshots
+
+### 19. How does SourceMediaPlayer distinguish an audio-only track with embedded cover art from a real video file?
+
+- **Concise Answer (20–30s)**:
+  > Containers like FLAC, MP3, and M4A often embed cover artwork as a single-frame MJPEG/PNG stream labeled with type `video`. Checking `vid > 0` alone would wrongly treat albums as videos. Instead, both `MpvController::refreshTrackList()` (via `mpv`'s `albumart` flag) and `MediaInspector::inspect()` (via FFmpeg's `AV_DISPOSITION_ATTACHED_PIC`) filter out attached-picture streams so Music Mode engages accurately and switches seamlessly back to Video Mode on the next video in a mixed playlist.
+
+- **Deep-Dive & Trade-offs**:
+  - **File-extension whitelist alone (rejected)**: Fails on `.mp4`/`.mkv`/`.webm` audio-only podcasts and remote streams without extensions.
+  - **Stream-disposition inspection (chosen)**: Works regardless of container extension, preserves embedded art for `AlbumArtProvider` (`image://albumart/cover?path=...` on a coalescing async worker thread), and keeps playback 100% non-blocking with gapless transition (`gapless-audio=yes`) and ReplayGain normalization (`no` / `track` / `album`).
+
+- **Relevant Files & Concepts**:
+  - [`src/engine/MpvController.cpp`](../src/engine/MpvController.cpp), [`src/media/MediaInspector.cpp`](../src/media/MediaInspector.cpp), [`src/media/AlbumArtProvider.cpp`](../src/media/AlbumArtProvider.cpp), [`qml/overlays/MusicView.qml`](../qml/overlays/MusicView.qml)
+  - Concepts: `AV_DISPOSITION_ATTACHED_PIC`, `mpv` `albumart` track flag, `QQuickAsyncImageProvider`, `gapless-audio`, ReplayGain.
+
+---
+
+### 20. How does `ClipExporter` achieve instant lossless clip trimming with C++20 `libavformat`, and what timestamp edge cases must it handle?
+
+- **Concise Answer (20–30s)**:
+  > `ClipExporter::exportLosslessClip()` performs container-level stream copy (`avcodec_parameters_copy` + packet remuxing without decoding or re-encoding), completing multi-megabyte trims in milliseconds with zero generation loss. Because backward keyframe seeking lands before `startSec` and B-frame containers have out-of-order PTS/DTS, we anchor `originUs` at the first video keyframe, rebase timestamps to zero, and clamp strictly monotonic `dts`/`pts` per output stream before `av_interleaved_write_frame()`.
+
+- **Deep-Dive & Trade-offs**:
+  - **Spawning external `ffmpeg` CLI vs. direct `libavformat` RAII (chosen)**: Zero external CLI dependency, shared RAII cleanup (`AVFormatContextPtr`, `AVOutputFormatContextPtr`, `AVPacketPtr`), structured C++ error strings, and clean non-blocking execution on `QThreadPool` via `QtConcurrent::run` + `QFutureWatcher`.
+  - **MP4 subtitle guard & output cleanup**: MP4/MOV muxers fail `avformat_write_header` on SSA/SRT subtitles, so incompatible subtitle streams are filtered when muxing MP4/WebM; partial output files are automatically unlinked if packet writing or `av_write_trailer()` fails.
+
+- **Relevant Files & Concepts**:
+  - [`src/media/FfmpegTypes.hpp`](../src/media/FfmpegTypes.hpp), [`src/media/ClipExporter.hpp`](../src/media/ClipExporter.hpp), [`src/media/ClipExporter.cpp`](../src/media/ClipExporter.cpp), [`tests/test_clip_exporter.cpp`](../tests/test_clip_exporter.cpp)
+  - Concepts: Keyframe-anchored remuxing, PTS/DTS rebasing, monotonic DTS enforcement, RAII output context lifecycle.
+
+---
+
+### 21. Why must PNG screenshots use `mpv_command_async` + `MPV_EVENT_COMMAND_REPLY` instead of synchronous `mpv_command`?
+
+- **Concise Answer (20–30s)**:
+  > Under `vo=libmpv`, `screenshot-to-file` waits for the render thread to capture the compositor texture during a render pass. Calling synchronous `mpv_command` from the Qt GUI thread while the render thread waits or signals back risks blocking Qt's main event loop. Using `mpv_command_async` with a dedicated `reply_userdata` tag keeps the UI 100% responsive and emits `screenshotSaved(path)` cleanly on `MPV_EVENT_COMMAND_REPLY`.
+
+- **Deep-Dive & Trade-offs**:
+  - Passing `"subtitles"` mode writes both video and rendered dual subtitles cleanly into `Pictures/SourceMediaPlayer/SMP_<title>_<timestamp>.png` using PNG compression level `4` configured on startup.
+
+- **Relevant Files & Concepts**:
+  - [`src/engine/MpvController.cpp`](../src/engine/MpvController.cpp), [`qml/Main.qml`](../qml/Main.qml)
+  - Concepts: Asynchronous `mpv_command_async` reply correlation (`reply_userdata`), render-thread deadlock avoidance.

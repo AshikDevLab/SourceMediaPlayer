@@ -410,6 +410,32 @@ Rectangle {
                     }
 
                     Label {
+                        text: "ReplayGain"
+                        color: Theme.textSecondary
+                        font.pixelSize: 11
+                        font.weight: Font.Medium
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 4
+                        Repeater {
+                            model: [
+                                { id: "no", label: "Off" },
+                                { id: "track", label: "Track" },
+                                { id: "album", label: "Album" }
+                            ]
+                            delegate: PillOption {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                text: modelData.label
+                                selected: drawer.mpvController.replayGainMode === modelData.id
+                                onClicked: drawer.mpvController.setReplayGainMode(modelData.id)
+                            }
+                        }
+                    }
+
+                    Label {
                         text: "Audio Sync Delay"
                         color: Theme.textSecondary
                         font.pixelSize: 11
