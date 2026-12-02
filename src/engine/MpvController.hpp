@@ -4,6 +4,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QVariantList>
 
 namespace smp {
 
@@ -26,6 +27,12 @@ class MpvController : public QObject {
     Q_PROPERTY(bool eofReached READ eofReached NOTIFY eofReachedChanged)
     Q_PROPERTY(QString formattedPosition READ formattedPosition NOTIFY positionChanged)
     Q_PROPERTY(QString formattedDuration READ formattedDuration NOTIFY durationChanged)
+    Q_PROPERTY(QVariantList audioTracks READ audioTracks NOTIFY tracksChanged)
+    Q_PROPERTY(QVariantList subtitleTracks READ subtitleTracks NOTIFY tracksChanged)
+    Q_PROPERTY(int activeAudioId READ activeAudioId NOTIFY activeTracksChanged)
+    Q_PROPERTY(int activeSubtitleId READ activeSubtitleId NOTIFY activeTracksChanged)
+    Q_PROPERTY(QVariantList chapters READ chapters NOTIFY chaptersChanged)
+    Q_PROPERTY(int currentChapter READ currentChapter NOTIFY currentChapterChanged)
 
 public:
     explicit MpvController(QObject *parent = nullptr);
@@ -48,6 +55,12 @@ public:
     [[nodiscard]] QString pendingMedia() const { return m_pendingMedia; }
     [[nodiscard]] QString formattedPosition() const { return formatTime(m_position); }
     [[nodiscard]] QString formattedDuration() const { return formatTime(m_duration); }
+    [[nodiscard]] QVariantList audioTracks() const { return m_audioTracks; }
+    [[nodiscard]] QVariantList subtitleTracks() const { return m_subtitleTracks; }
+    [[nodiscard]] int activeAudioId() const noexcept { return m_activeAudioId; }
+    [[nodiscard]] int activeSubtitleId() const noexcept { return m_activeSubtitleId; }
+    [[nodiscard]] QVariantList chapters() const { return m_chapters; }
+    [[nodiscard]] int currentChapter() const noexcept { return m_currentChapter; }
 
     [[nodiscard]] mpv_handle *rawHandle() const noexcept { return m_mpv.get(); }
     [[nodiscard]] void *nativeDisplay() const noexcept { return m_nativeDisplay; }
@@ -68,6 +81,15 @@ public:
     Q_INVOKABLE void toggleMute();
     Q_INVOKABLE void setSpeed(double speed);
     Q_INVOKABLE void stop();
+    Q_INVOKABLE void setAudioTrack(int trackId);
+    Q_INVOKABLE void setSubtitleTrack(int trackId);
+    Q_INVOKABLE void cycleAudioTrack();
+    Q_INVOKABLE void cycleSubtitleTrack();
+    Q_INVOKABLE void addSubtitleFile(const QString &source);
+    Q_INVOKABLE void jumpToChapter(int chapterIndex);
+    Q_INVOKABLE void nextChapter();
+    Q_INVOKABLE void previousChapter();
+    [[nodiscard]] Q_INVOKABLE QString chapterTitleAt(double seconds) const;
     [[nodiscard]] Q_INVOKABLE QString formatSeconds(double seconds) const;
 
 signals:
@@ -81,7 +103,12 @@ signals:
     void currentPathChanged();
     void hasMediaChanged();
     void eofReachedChanged();
+    void tracksChanged();
+    void activeTracksChanged();
+    void chaptersChanged();
+    void currentChapterChanged();
     void fileLoaded();
+    void mediaFinished();
     void playbackError(const QString &message);
 
 private:
@@ -95,7 +122,12 @@ private:
         MediaTitle,
         Path,
         EofReached,
-        IdleActive
+        IdleActive,
+        TrackList,
+        Aid,
+        Sid,
+        ChapterList,
+        Chapter
     };
 
     static void onMpvWakeup(void *ctx);
@@ -104,6 +136,8 @@ private:
     void captureNativeDisplay();
     void updateHasMedia();
     void startPlayback(const QString &resolvedSource);
+    void refreshTrackList();
+    void refreshChapterList();
 
     MpvHandlePtr m_mpv;
     void *m_nativeDisplay = nullptr;
@@ -122,6 +156,12 @@ private:
     bool m_eofReached = false;
     bool m_renderReady = false;
     QString m_pendingMedia;
+    QVariantList m_audioTracks;
+    QVariantList m_subtitleTracks;
+    int m_activeAudioId = 0;
+    int m_activeSubtitleId = 0;
+    QVariantList m_chapters;
+    int m_currentChapter = -1;
 };
 
 } // namespace smp

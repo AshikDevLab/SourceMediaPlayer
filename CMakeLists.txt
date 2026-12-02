@@ -14,6 +14,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS
     Core
+    Concurrent
     Gui
     Quick
     QuickControls2
@@ -55,13 +56,38 @@ target_link_libraries(smp_engine PUBLIC
 
 smp_enable_strict_warnings(smp_engine)
 
+add_library(smp_library STATIC
+    src/library/MediaScanner.hpp
+    src/library/MediaScanner.cpp
+    src/library/PlaylistModel.hpp
+    src/library/PlaylistModel.cpp
+)
+
+target_include_directories(smp_library PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+target_link_libraries(smp_library PUBLIC
+    Qt6::Core
+    Qt6::Concurrent
+)
+
+smp_enable_strict_warnings(smp_library)
+
 qt_add_executable(sourcemediaplayer
     src/main.cpp
 )
 
 set_source_files_properties(qml/Theme.qml PROPERTIES
     QT_QML_SINGLETON_TYPE TRUE
+    QT_RESOURCE_ALIAS Theme.qml
 )
+set_source_files_properties(qml/Main.qml PROPERTIES QT_RESOURCE_ALIAS Main.qml)
+set_source_files_properties(qml/controls/HudButton.qml PROPERTIES QT_RESOURCE_ALIAS HudButton.qml)
+set_source_files_properties(qml/controls/TitleBar.qml PROPERTIES QT_RESOURCE_ALIAS TitleBar.qml)
+set_source_files_properties(qml/controls/PlayerHud.qml PROPERTIES QT_RESOURCE_ALIAS PlayerHud.qml)
+set_source_files_properties(qml/panels/PlaylistDrawer.qml PROPERTIES QT_RESOURCE_ALIAS PlaylistDrawer.qml)
+set_source_files_properties(qml/overlays/OpenUrlDialog.qml PROPERTIES QT_RESOURCE_ALIAS OpenUrlDialog.qml)
 
 qt_add_qml_module(sourcemediaplayer
     URI SourceMediaPlayer
@@ -69,6 +95,11 @@ qt_add_qml_module(sourcemediaplayer
     QML_FILES
         qml/Theme.qml
         qml/Main.qml
+        qml/controls/HudButton.qml
+        qml/controls/TitleBar.qml
+        qml/controls/PlayerHud.qml
+        qml/panels/PlaylistDrawer.qml
+        qml/overlays/OpenUrlDialog.qml
 )
 
 target_compile_definitions(sourcemediaplayer PRIVATE
@@ -81,6 +112,7 @@ target_compile_definitions(sourcemediaplayer PRIVATE
 
 target_link_libraries(sourcemediaplayer PRIVATE
     smp_engine
+    smp_library
     Qt6::QuickControls2
 )
 
@@ -110,3 +142,13 @@ add_test(NAME test_mpv_controller COMMAND test_mpv_controller)
 set_tests_properties(test_mpv_controller PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
 )
+
+add_executable(test_playlist_model
+    tests/test_playlist_model.cpp
+)
+target_link_libraries(test_playlist_model PRIVATE
+    smp_library
+    Qt6::Test
+)
+smp_enable_strict_warnings(test_playlist_model)
+add_test(NAME test_playlist_model COMMAND test_playlist_model)

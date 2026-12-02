@@ -1,5 +1,6 @@
 #include "engine/MpvController.hpp"
 #include "engine/VideoSurface.hpp"
+#include "library/PlaylistModel.hpp"
 
 #include <QCommandLineParser>
 #include <QCoreApplication>
@@ -48,14 +49,28 @@ int main(int argc, char *argv[])
         0,
         "MpvController",
         QStringLiteral("MpvController is owned by the application."));
+    qmlRegisterUncreatableType<smp::PlaylistModel>(
+        "SourceMediaPlayer",
+        1,
+        0,
+        "PlaylistModel",
+        QStringLiteral("PlaylistModel is owned by the application."));
 
     // Declare controller before engine so QML/VideoSurface/mpv_render_context
     // are destroyed before MpvController tears down mpv_handle.
     smp::MpvController mpvController;
+    smp::PlaylistModel playlistModel;
+
+    QObject::connect(
+        &playlistModel,
+        &smp::PlaylistModel::playRequested,
+        &mpvController,
+        &smp::MpvController::openMedia);
 
     QQmlApplicationEngine engine;
     engine.setInitialProperties({
-        {QStringLiteral("mpvController"), QVariant::fromValue(&mpvController)}
+        {QStringLiteral("mpvController"), QVariant::fromValue(&mpvController)},
+        {QStringLiteral("playlistModel"), QVariant::fromValue(&playlistModel)}
     });
 
     QObject::connect(
@@ -69,7 +84,7 @@ int main(int argc, char *argv[])
 
     const QStringList positionalArgs = parser.positionalArguments();
     if (!positionalArgs.isEmpty()) {
-        mpvController.openMedia(positionalArgs.first());
+        playlistModel.openFromPath(positionalArgs.first());
     }
 
     return app.exec();

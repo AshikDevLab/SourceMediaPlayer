@@ -5,11 +5,14 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QMetaObject>
+#include <QStringList>
 #include <QUrl>
+#include <QVariantMap>
 #include <QtGlobal>
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <utility>
 
 namespace smp {
@@ -20,6 +23,70 @@ constexpr double kMinVolume = 0.0;
 constexpr double kMaxVolume = 200.0;
 constexpr double kMinSpeed = 0.25;
 constexpr double kMaxSpeed = 4.0;
+
+QString nodeToString(const mpv_node *node)
+{
+    if (node != nullptr && node->format == MPV_FORMAT_STRING && node->u.string != nullptr) {
+        return QString::fromUtf8(node->u.string);
+    }
+    return {};
+}
+
+const mpv_node *findMapValue(const mpv_node_list *map, const char *key)
+{
+    if (map == nullptr || key == nullptr) {
+        return nullptr;
+    }
+    for (int i = 0; i < map->num; ++i) {
+        if (map->keys != nullptr && map->keys[i] != nullptr && std::strcmp(map->keys[i], key) == 0) {
+            return &map->values[i];
+        }
+    }
+    return nullptr;
+}
+
+int parseTrackId(const char *str)
+{
+    if (str == nullptr) {
+        return 0;
+    }
+    bool ok = false;
+    const int id = QByteArray(str).toInt(&ok);
+    return ok && id > 0 ? id : 0;
+}
+
+QString buildTrackLabel(const QString &type,
+                        int id,
+                        const QString &title,
+                        const QString &lang,
+                        const QString &codec,
+                        bool external)
+{
+    QString base = title.trimmed();
+    if (base.isEmpty() && !lang.isEmpty()) {
+        base = lang.toUpper();
+    }
+    if (base.isEmpty()) {
+        base = type == QLatin1String("audio")
+            ? QStringLiteral("Audio %1").arg(id)
+            : QStringLiteral("Subtitle %1").arg(id);
+    } else if (!lang.isEmpty() && !base.contains(lang, Qt::CaseInsensitive)) {
+        base += QStringLiteral(" (%1)").arg(lang.toUpper());
+    }
+
+    QStringList extras;
+    if (!codec.isEmpty()) {
+        extras.append(codec.toUpper());
+    }
+    if (external) {
+        extras.append(QStringLiteral("External"));
+    }
+
+    if (!extras.isEmpty()) {
+        return QStringLiteral("%1 — %2").arg(base, extras.join(QStringLiteral(", ")));
+    }
+    return base;
+}
 
 void setMpvOption(mpv_handle *handle, const char *name, const char *value)
 {
@@ -75,6 +142,11 @@ MpvController::MpvController(QObject *parent)
     observeMpvProp(m_mpv.get(), "path", MPV_FORMAT_STRING, static_cast<std::uint64_t>(ObservedProp::Path));
     observeMpvProp(m_mpv.get(), "eof-reached", MPV_FORMAT_FLAG, static_cast<std::uint64_t>(ObservedProp::EofReached));
     observeMpvProp(m_mpv.get(), "idle-active", MPV_FORMAT_FLAG, static_cast<std::uint64_t>(ObservedProp::IdleActive));
+    observeMpvProp(m_mpv.get(), "track-list", MPV_FORMAT_NONE, static_cast<std::uint64_t>(ObservedProp::TrackList));
+    observeMpvProp(m_mpv.get(), "aid", MPV_FORMAT_STRING, static_cast<std::uint64_t>(ObservedProp::Aid));
+    observeMpvProp(m_mpv.get(), "sid", MPV_FORMAT_STRING, static_cast<std::uint64_t>(ObservedProp::Sid));
+    observeMpvProp(m_mpv.get(), "chapter-list", MPV_FORMAT_NONE, static_cast<std::uint64_t>(ObservedProp::ChapterList));
+    observeMpvProp(m_mpv.get(), "chapter", MPV_FORMAT_INT64, static_cast<std::uint64_t>(ObservedProp::Chapter));
 
     mpv_set_wakeup_callback(m_mpv.get(), &MpvController::onMpvWakeup, this);
 }
@@ -283,6 +355,139 @@ void MpvController::stop()
     mpv_command_async(m_mpv.get(), 0, cmd);
 }
 
+void MpvController::setAudioTrack(int trackId)
+{
+    if (!m_mpv) {
+        return;
+    }
+
+    const QByteArray val = trackId > 0 ? QByteArray::number(trackId) : QByteArrayLiteral("no");
+    const char *raw = val.constData();
+    mpv_set_property_async(m_mpv.get(), 0, "aid", MPV_FORMAT_STRING, &raw);
+}
+
+void MpvController::setSubtitleTrack(int trackId)
+{
+    if (!m_mpv) {
+        return;
+    }
+
+    const QByteArray val = trackId > 0 ? QByteArray::number(trackId) : QByteArrayLiteral("no");
+    const char *raw = val.constData();
+    mpv_set_property_async(m_mpv.get(), 0, "sid", MPV_FORMAT_STRING, &raw);
+}
+
+void MpvController::cycleAudioTrack()
+{
+    if (m_audioTracks.isEmpty()) {
+        return;
+    }
+
+    int nextIndex = 0;
+    for (int i = 0; i < m_audioTracks.size(); ++i) {
+        if (m_audioTracks.at(i).toMap().value(QStringLiteral("id")).toInt() == m_activeAudioId) {
+            nextIndex = (i + 1) % m_audioTracks.size();
+            break;
+        }
+    }
+
+    const int nextId = m_audioTracks.at(nextIndex).toMap().value(QStringLiteral("id")).toInt();
+    setAudioTrack(nextId);
+}
+
+void MpvController::cycleSubtitleTrack()
+{
+    if (m_subtitleTracks.isEmpty()) {
+        return;
+    }
+
+    if (m_activeSubtitleId <= 0) {
+        setSubtitleTrack(m_subtitleTracks.first().toMap().value(QStringLiteral("id")).toInt());
+        return;
+    }
+
+    for (int i = 0; i < m_subtitleTracks.size(); ++i) {
+        if (m_subtitleTracks.at(i).toMap().value(QStringLiteral("id")).toInt() == m_activeSubtitleId) {
+            if (i + 1 < m_subtitleTracks.size()) {
+                setSubtitleTrack(m_subtitleTracks.at(i + 1).toMap().value(QStringLiteral("id")).toInt());
+            } else {
+                setSubtitleTrack(0);
+            }
+            return;
+        }
+    }
+
+    setSubtitleTrack(0);
+}
+
+void MpvController::addSubtitleFile(const QString &source)
+{
+    if (!m_mpv) {
+        return;
+    }
+
+    const QString trimmed = source.trimmed();
+    if (trimmed.isEmpty()) {
+        return;
+    }
+
+    QString resolved = trimmed;
+    const QUrl url(trimmed);
+    if (url.isLocalFile()) {
+        resolved = url.toLocalFile();
+    }
+
+    const QByteArray utf8 = resolved.toUtf8();
+    const char *cmd[] = {"sub-add", utf8.constData(), "select", nullptr};
+    mpv_command_async(m_mpv.get(), 0, cmd);
+}
+
+void MpvController::jumpToChapter(int chapterIndex)
+{
+    if (chapterIndex < 0 || chapterIndex >= m_chapters.size()) {
+        return;
+    }
+
+    const double startTime = m_chapters.at(chapterIndex).toMap().value(QStringLiteral("time")).toDouble();
+    seekAbsolute(startTime);
+}
+
+void MpvController::nextChapter()
+{
+    if (m_chapters.isEmpty()) {
+        return;
+    }
+    const int nextIdx = std::min(static_cast<int>(m_chapters.size()) - 1, std::max(0, m_currentChapter + 1));
+    jumpToChapter(nextIdx);
+}
+
+void MpvController::previousChapter()
+{
+    if (m_chapters.isEmpty()) {
+        return;
+    }
+    const int prevIdx = std::max(0, m_currentChapter - 1);
+    jumpToChapter(prevIdx);
+}
+
+QString MpvController::chapterTitleAt(double seconds) const
+{
+    if (m_chapters.isEmpty() || !std::isfinite(seconds)) {
+        return {};
+    }
+
+    QString title;
+    for (const QVariant &entry : m_chapters) {
+        const QVariantMap map = entry.toMap();
+        if (map.value(QStringLiteral("time")).toDouble() <= seconds + 0.05) {
+            title = map.value(QStringLiteral("title")).toString();
+        } else {
+            break;
+        }
+    }
+    return title;
+}
+
 QString MpvController::formatSeconds(double seconds) const
 {
     return formatTime(seconds);
@@ -315,6 +520,8 @@ void MpvController::processEvents()
             break;
         }
         case MPV_EVENT_FILE_LOADED:
+            refreshTrackList();
+            refreshChapterList();
             emit fileLoaded();
             break;
         case MPV_EVENT_END_FILE: {
@@ -354,7 +561,20 @@ void MpvController::handlePropertyChange(const mpv_event_property *prop, std::ui
     const auto propId = static_cast<ObservedProp>(id);
 
     if (prop->format == MPV_FORMAT_NONE || prop->data == nullptr) {
-        if (propId == ObservedProp::TimePos && m_position != 0.0) {
+        if (propId == ObservedProp::TrackList) {
+            refreshTrackList();
+        } else if (propId == ObservedProp::ChapterList) {
+            refreshChapterList();
+        } else if (propId == ObservedProp::Chapter && m_currentChapter != -1) {
+            m_currentChapter = -1;
+            emit currentChapterChanged();
+        } else if (propId == ObservedProp::Aid && m_activeAudioId != 0) {
+            m_activeAudioId = 0;
+            emit activeTracksChanged();
+        } else if (propId == ObservedProp::Sid && m_activeSubtitleId != 0) {
+            m_activeSubtitleId = 0;
+            emit activeTracksChanged();
+        } else if (propId == ObservedProp::TimePos && m_position != 0.0) {
             m_position = 0.0;
             emit positionChanged();
         } else if (propId == ObservedProp::Duration && m_duration != 0.0) {
@@ -442,8 +662,12 @@ void MpvController::handlePropertyChange(const mpv_event_property *prop, std::ui
     case ObservedProp::EofReached: {
         const bool val = *static_cast<const int *>(prop->data) != 0;
         if (m_eofReached != val) {
+            const bool wasEof = m_eofReached;
             m_eofReached = val;
             emit eofReachedChanged();
+            if (!wasEof && m_eofReached && m_hasMedia) {
+                emit mediaFinished();
+            }
         }
         break;
     }
@@ -455,6 +679,148 @@ void MpvController::handlePropertyChange(const mpv_event_property *prop, std::ui
         }
         break;
     }
+    case ObservedProp::TrackList:
+        refreshTrackList();
+        break;
+    case ObservedProp::Aid: {
+        const char *str = *static_cast<const char *const *>(prop->data);
+        const int idVal = parseTrackId(str);
+        if (m_activeAudioId != idVal) {
+            m_activeAudioId = idVal;
+            emit activeTracksChanged();
+        }
+        break;
+    }
+    case ObservedProp::Sid: {
+        const char *str = *static_cast<const char *const *>(prop->data);
+        const int idVal = parseTrackId(str);
+        if (m_activeSubtitleId != idVal) {
+            m_activeSubtitleId = idVal;
+            emit activeTracksChanged();
+        }
+        break;
+    }
+    case ObservedProp::ChapterList:
+        refreshChapterList();
+        break;
+    case ObservedProp::Chapter: {
+        const int idx = static_cast<int>(*static_cast<const std::int64_t *>(prop->data));
+        if (m_currentChapter != idx) {
+            m_currentChapter = idx;
+            emit currentChapterChanged();
+        }
+        break;
+    }
+    }
+}
+
+void MpvController::refreshTrackList()
+{
+    if (!m_mpv) {
+        return;
+    }
+
+    MpvNodeGuard guard;
+    if (mpv_get_property(m_mpv.get(), "track-list", MPV_FORMAT_NODE, &guard.node) < 0) {
+        return;
+    }
+
+    QVariantList audio;
+    QVariantList subtitles;
+
+    if (guard.node.format == MPV_FORMAT_NODE_ARRAY && guard.node.u.list != nullptr) {
+        const mpv_node_list *arr = guard.node.u.list;
+        for (int i = 0; i < arr->num; ++i) {
+            const mpv_node &item = arr->values[i];
+            if (item.format != MPV_FORMAT_NODE_MAP || item.u.list == nullptr) {
+                continue;
+            }
+            const mpv_node_list *map = item.u.list;
+            const QString type = nodeToString(findMapValue(map, "type"));
+            if (type != QLatin1String("audio") && type != QLatin1String("sub")) {
+                continue;
+            }
+
+            const mpv_node *idNode = findMapValue(map, "id");
+            const int id = idNode != nullptr && idNode->format == MPV_FORMAT_INT64
+                ? static_cast<int>(idNode->u.int64)
+                : 0;
+            if (id <= 0) {
+                continue;
+            }
+
+            const QString title = nodeToString(findMapValue(map, "title"));
+            const QString lang = nodeToString(findMapValue(map, "lang"));
+            const QString codec = nodeToString(findMapValue(map, "codec"));
+            const mpv_node *extNode = findMapValue(map, "external");
+            const bool external = extNode != nullptr && extNode->format == MPV_FORMAT_FLAG && extNode->u.flag != 0;
+
+            QVariantMap entry;
+            entry.insert(QStringLiteral("id"), id);
+            entry.insert(QStringLiteral("title"), buildTrackLabel(type, id, title, lang, codec, external));
+            entry.insert(QStringLiteral("lang"), lang);
+            entry.insert(QStringLiteral("codec"), codec);
+            entry.insert(QStringLiteral("external"), external);
+
+            if (type == QLatin1String("audio")) {
+                audio.append(entry);
+            } else {
+                subtitles.append(entry);
+            }
+        }
+    }
+
+    if (m_audioTracks != audio || m_subtitleTracks != subtitles) {
+        m_audioTracks = std::move(audio);
+        m_subtitleTracks = std::move(subtitles);
+        emit tracksChanged();
+    }
+}
+
+void MpvController::refreshChapterList()
+{
+    if (!m_mpv) {
+        return;
+    }
+
+    MpvNodeGuard guard;
+    if (mpv_get_property(m_mpv.get(), "chapter-list", MPV_FORMAT_NODE, &guard.node) < 0) {
+        return;
+    }
+
+    QVariantList chapters;
+    if (guard.node.format == MPV_FORMAT_NODE_ARRAY && guard.node.u.list != nullptr) {
+        const mpv_node_list *arr = guard.node.u.list;
+        for (int i = 0; i < arr->num; ++i) {
+            const mpv_node &item = arr->values[i];
+            if (item.format != MPV_FORMAT_NODE_MAP || item.u.list == nullptr) {
+                continue;
+            }
+            const mpv_node_list *map = item.u.list;
+            const mpv_node *timeNode = findMapValue(map, "time");
+            double timeSec = 0.0;
+            if (timeNode != nullptr && timeNode->format == MPV_FORMAT_DOUBLE) {
+                timeSec = timeNode->u.double_;
+            } else if (timeNode != nullptr && timeNode->format == MPV_FORMAT_INT64) {
+                timeSec = static_cast<double>(timeNode->u.int64);
+            }
+
+            QString title = nodeToString(findMapValue(map, "title")).trimmed();
+            if (title.isEmpty()) {
+                title = QStringLiteral("Chapter %1").arg(i + 1);
+            }
+
+            QVariantMap entry;
+            entry.insert(QStringLiteral("index"), i);
+            entry.insert(QStringLiteral("title"), title);
+            entry.insert(QStringLiteral("time"), timeSec);
+            chapters.append(entry);
+        }
+    }
+
+    if (m_chapters != chapters) {
+        m_chapters = std::move(chapters);
+        emit chaptersChanged();
     }
 }
 
@@ -467,9 +833,19 @@ void MpvController::updateHasMedia()
             m_position = 0.0;
             m_duration = 0.0;
             m_eofReached = false;
+            m_audioTracks.clear();
+            m_subtitleTracks.clear();
+            m_activeAudioId = 0;
+            m_activeSubtitleId = 0;
+            m_chapters.clear();
+            m_currentChapter = -1;
             emit positionChanged();
             emit durationChanged();
             emit eofReachedChanged();
+            emit tracksChanged();
+            emit activeTracksChanged();
+            emit chaptersChanged();
+            emit currentChapterChanged();
         }
         emit hasMediaChanged();
     }

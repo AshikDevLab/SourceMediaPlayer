@@ -35,6 +35,17 @@ struct MpvRenderContextDeleter {
 
 using MpvRenderContextPtr = std::unique_ptr<mpv_render_context, MpvRenderContextDeleter>;
 
+/// RAII stack guard for an mpv_node populated by mpv_get_property.
+struct MpvNodeGuard {
+    mpv_node node{};
+
+    MpvNodeGuard() = default;
+    ~MpvNodeGuard() { mpv_free_node_contents(&node); }
+
+    MpvNodeGuard(const MpvNodeGuard &) = delete;
+    MpvNodeGuard &operator=(const MpvNodeGuard &) = delete;
+};
+
 /// Formats a non-negative duration in seconds as MM:SS or HH:MM:SS.
 [[nodiscard]] inline QString formatTime(double seconds)
 {

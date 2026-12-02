@@ -98,3 +98,64 @@ A living engineering study guide grounded directly in the **SourceMediaPlayer** 
 - **Relevant Files & Concepts**:
   - [`src/engine/MpvController.hpp`](../src/engine/MpvController.hpp), [`src/engine/MpvController.cpp`](../src/engine/MpvController.cpp), [`src/engine/VideoSurface.cpp`](../src/engine/VideoSurface.cpp), [`tests/test_mpv_controller.cpp`](../tests/test_mpv_controller.cpp)
   - Concepts: Cross-thread initialization barriers, deterministic handshakes vs. arbitrary timers, `MPV_EVENT_LOG_MESSAGE`.
+
+---
+
+## Milestone 1B — Daily-Driver MVP (Frameless Wayland UX, Tracks, Chapters & Async Playlist)
+
+### 7. Why use Qt 6's `startSystemMove()` and `startSystemResize()` for the frameless window instead of updating `window.x` / `window.y` / `window.width` manually in QML?
+
+- **Concise Answer (20–30s)**:
+  > On Linux Wayland, applications cannot move or position their own top-level windows directly—the compositor owns global window coordinates for security. Instead of manual mouse-delta math (`window.x += dx`), our frameless `TitleBar` and 8 edge/corner `ResizeEdge` handles delegate straight to Qt's `startSystemMove()` and `startSystemResize(edges)`. The OS compositor/window manager handles dragging, resizing, aero/edge snapping, and HiDPI scaling natively across Wayland, X11, Windows, and macOS.
+
+- **Deep-Dive & Trade-offs**:
+  - **Manual delta positioning (rejected)**: Works inconsistently on X11/Windows, breaks completely on Wayland, lags during fast pointer motion, and loses OS edge-snap / tiling features.
+  - **Native `DragHandler` + `TapHandler` + `startSystemMove()` (chosen)**: In `qml/controls/TitleBar.qml`, `DragHandler` triggers `targetWindow.startSystemMove()` only when an actual drag begins, while `TapHandler` handles `onDoubleTapped` to maximize/restore—so double-clicking the title bar never conflicts with window dragging. In `qml/Main.qml`, 8 thin `ResizeEdge` `MouseArea`s call `startSystemResize()` on edges/corners and disable themselves when maximized or fullscreen.
+
+- **Relevant Files & Concepts**:
+  - [`qml/controls/TitleBar.qml`](../qml/controls/TitleBar.qml), [`qml/Main.qml`](../qml/Main.qml)
+  - Concepts: Wayland client-side decorations (CSD), `QWindow::startSystemMove()`, `QWindow::startSystemResize()`, Qt Input Handlers (`DragHandler` / `TapHandler`).
+
+---
+
+### 8. How does auto-loading sibling files in a folder work without blocking startup or lagging the Qt GUI thread?
+
+- **Concise Answer (20–30s)**:
+  > When the user opens a file—even on a slow external HDD or NAS—`PlaylistModel::openFromPath()` immediately populates a 1-item playlist and emits `playRequested()` so video starts in zero milliseconds. Simultaneously, it launches `MediaScanner::scanDirectory()` on Qt's thread pool via `QtConcurrent::run` with a monotonic generation counter (`m_scanGeneration`). When the background scan finishes, if the generation still matches, it replaces the model with the full sorted folder and preserves the active item index without interrupting playback.
+
+- **Deep-Dive & Trade-offs**:
+  - **Synchronous `QDir` scan on GUI thread (rejected)**: Stalls window creation and violates our `< 0.4s` cold-startup budget on large media folders or spinning HDDs.
+  - **`QAbstractListModel` + `QtConcurrent` + Generation Token (chosen)**: `PlaylistModel` owns per-scan `QFutureWatcher<QStringList>` instances keyed by `m_scanGeneration`. Rapidly opening another file, folder, or calling `clear()` increments `m_scanGeneration`, so stale background results are safely discarded on arrival without blocking the GUI thread waiting for old I/O. And exposing the list through `QAbstractListModel` lets QML's `ListView` virtualize thousands of items smoothly.
+
+- **Relevant Files & Concepts**:
+  - [`src/library/PlaylistModel.hpp`](../src/library/PlaylistModel.hpp), [`src/library/PlaylistModel.cpp`](../src/library/PlaylistModel.cpp), [`tests/test_playlist_model.cpp`](../tests/test_playlist_model.cpp)
+  - Concepts: `QAbstractListModel`, `QtConcurrent::run`, `QFutureWatcher`, monotonic generation tokens for stale async cancellation.
+
+---
+
+### 9. Why sort playlist directories with `QCollator` (`setNumericMode(true)`) instead of standard lexicographical `QString::operator<`?
+
+- **Concise Answer (20–30s)**:
+  > Standard ASCII/lexicographical sorting puts `"Episode 10.mkv"` before `"Episode 2.mkv"` because `'1' < '2'`. Enabling numeric collation via `QCollator::setNumericMode(true)` with case-insensitive comparison compares embedded numbers by numeric value while respecting locale-aware text ordering, so TV series and numbered music tracks always play in true human order (`E01`, `E2`, `E10`).
+
+- **Deep-Dive & Trade-offs**:
+  - Hand-rolled regex/substring parsers break on mixed prefixes (`S04E2` vs `S04E10` vs `1080p x265`) or Unicode titles. `QCollator` uses ICU / OS collation tables efficiently in `MediaScanner::scanDirectory()` and is verified directly in `tests/test_playlist_model.cpp`.
+
+- **Relevant Files & Concepts**:
+  - [`src/library/MediaScanner.cpp`](../src/library/MediaScanner.cpp), [`tests/test_playlist_model.cpp`](../tests/test_playlist_model.cpp)
+  - Concepts: Natural sorting, `QCollator::setNumericMode(true)`, locale-aware string collation.
+
+---
+
+### 10. How does `MpvController` safely parse structured properties like `track-list` and `chapter-list` from `libmpv`?
+
+- **Concise Answer (20–30s)**:
+  > `libmpv` exposes hierarchical properties like `track-list` and `chapter-list` as `MPV_FORMAT_NODE` trees (`mpv_node_list` arrays and maps) allocated by `mpv` on the heap. We wrap the stack `mpv_node` inside a non-copyable RAII guard (`MpvNodeGuard`) whose destructor always calls `mpv_free_node_contents(&node)`, then convert the validated fields into clean `QVariantList` / `QVariantMap` models for QML so C structs never leak into the UI layer.
+
+- **Deep-Dive & Trade-offs**:
+  - We observe `track-list` and `chapter-list` with `MPV_FORMAT_NONE` (lightweight change notifications) plus `MPV_EVENT_FILE_LOADED`, then pull the full `MPV_FORMAT_NODE` tree on the Qt GUI thread only when changed.
+  - Because `MpvNodeGuard` zero-initializes `mpv_node` (`MPV_FORMAT_NONE`), its destructor is exception- and early-return-safe even if `mpv_get_property` fails.
+
+- **Relevant Files & Concepts**:
+  - [`src/engine/MpvTypes.hpp`](../src/engine/MpvTypes.hpp), [`src/engine/MpvController.cpp`](../src/engine/MpvController.cpp)
+  - Concepts: `MPV_FORMAT_NODE`, `mpv_free_node_contents`, C++20 RAII scope guards, C-to-QML boundary isolation.

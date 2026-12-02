@@ -8,18 +8,31 @@ ApplicationWindow {
     id: root
 
     required property MpvController mpvController
+    required property PlaylistModel playlistModel
 
     property bool hudActive: true
+    property bool playlistOpen: false
+    property bool alwaysOnTop: false
+    property bool miniMode: false
     property bool isFullscreen: visibility === Window.FullScreen
+    property bool isMaximized: visibility === Window.Maximized
+
+    property int savedX: 100
+    property int savedY: 100
+    property int savedWidth: 1280
+    property int savedHeight: 720
+    property bool savedAlwaysOnTop: false
+
     property string toastText: ""
     property bool toastError: false
 
     width: 1280
     height: 720
-    minimumWidth: 640
-    minimumHeight: 360
+    minimumWidth: miniMode ? 360 : 640
+    minimumHeight: miniMode ? 202 : 360
     visible: true
     color: Theme.background
+    flags: Qt.Window | Qt.FramelessWindowHint | (alwaysOnTop ? Qt.WindowStaysOnTopHint : 0)
     title: mpvController.hasMedia && mpvController.mediaTitle.length > 0
            ? mpvController.mediaTitle + " — SourceMediaPlayer"
            : "SourceMediaPlayer"
@@ -40,11 +53,64 @@ ApplicationWindow {
         toastHideTimer.restart()
     }
 
+    function setAlwaysOnTop(enabled) {
+        if (root.alwaysOnTop === enabled) {
+            return
+        }
+        root.alwaysOnTop = enabled
+        if (!root.visible) {
+            root.show()
+        }
+        root.showToast(enabled ? "Always on Top: On" : "Always on Top: Off", false)
+    }
+
     function toggleFullscreen() {
+        if (root.miniMode) {
+            root.toggleMiniMode()
+        }
         if (root.isFullscreen) {
             root.showNormal()
         } else {
             root.showFullScreen()
+        }
+        root.revealHud()
+    }
+
+    function toggleMaximize() {
+        if (root.isFullscreen || root.isMaximized) {
+            root.showNormal()
+        } else {
+            root.showMaximized()
+        }
+    }
+
+    function toggleMiniMode() {
+        if (!root.miniMode) {
+            if (root.isFullscreen || root.isMaximized) {
+                root.showNormal()
+            }
+            root.savedX = root.x
+            root.savedY = root.y
+            root.savedWidth = root.width
+            root.savedHeight = root.height
+            root.savedAlwaysOnTop = root.alwaysOnTop
+            root.playlistOpen = false
+            root.miniMode = true
+            root.alwaysOnTop = true
+            root.width = 480
+            root.height = 270
+            root.showToast("Mini-Player On", false)
+        } else {
+            root.miniMode = false
+            root.alwaysOnTop = root.savedAlwaysOnTop
+            root.width = Math.max(640, root.savedWidth)
+            root.height = Math.max(360, root.savedHeight)
+            root.x = root.savedX
+            root.y = root.savedY
+            root.showToast("Mini-Player Off", false)
+        }
+        if (!root.visible) {
+            root.show()
         }
         root.revealHud()
     }
@@ -63,6 +129,10 @@ ApplicationWindow {
         function onPlaybackError(message) {
             root.showToast(message, true)
         }
+
+        function onMediaFinished() {
+            root.playlistModel.next(true)
+        }
     }
 
     Timer {
@@ -71,9 +141,10 @@ ApplicationWindow {
         onTriggered: {
             if (root.mpvController.hasMedia
                 && !root.mpvController.paused
-                && !hudHoverHandler.hovered
-                && !seekSlider.pressed
-                && !volumeSlider.pressed) {
+                && !playerHud.interacting
+                && !titleBar.interacting
+                && !playlistDrawer.interacting
+                && !playlistDrawer.opened) {
                 root.hudActive = false
             }
         }
@@ -97,12 +168,44 @@ ApplicationWindow {
 
     FileDialog {
         id: openFileDialog
-        title: "Open Media File"
+        title: "Open Media Files"
+        fileMode: FileDialog.OpenFiles
         nameFilters: [
             "Media files (*.mp4 *.mkv *.avi *.webm *.mov *.ts *.m4v *.flv *.wmv *.mp3 *.flac *.wav *.ogg *.opus *.m4a *.aac)",
             "All files (*)"
         ]
-        onAccepted: root.mpvController.openMedia(selectedFile.toString())
+        onAccepted: {
+            if (selectedFiles.length === 1) {
+                root.playlistModel.openFromPath(selectedFiles[0].toString())
+            } else if (selectedFiles.length > 1) {
+                const list = []
+                for (let i = 0; i < selectedFiles.length; ++i) {
+                    list.push(selectedFiles[i].toString())
+                }
+                root.playlistModel.openMultiple(list)
+            }
+        }
+    }
+
+    FileDialog {
+        id: openSubtitleDialog
+        title: "Load External Subtitle"
+        nameFilters: [
+            "Subtitle files (*.srt *.ass *.ssa *.vtt *.sub *.idx *.sup)",
+            "All files (*)"
+        ]
+        onAccepted: root.mpvController.addSubtitleFile(selectedFile.toString())
+    }
+
+    FolderDialog {
+        id: openFolderDialog
+        title: "Open Media Folder"
+        onAccepted: root.playlistModel.openFromPath(selectedFolder.toString())
+    }
+
+    OpenUrlDialog {
+        id: openUrlDialog
+        onUrlSubmitted: url => root.playlistModel.openFromPath(url)
     }
 
     // Keyboard shortcuts
@@ -159,7 +262,9 @@ ApplicationWindow {
     Shortcut {
         sequence: "Escape"
         onActivated: {
-            if (root.isFullscreen) {
+            if (root.playlistOpen) {
+                root.playlistOpen = false
+            } else if (root.isFullscreen) {
                 root.showNormal()
             }
         }
@@ -167,6 +272,68 @@ ApplicationWindow {
     Shortcut {
         sequences: ["O", StandardKey.Open]
         onActivated: openFileDialog.open()
+    }
+    Shortcut {
+        sequence: "Ctrl+Shift+O"
+        onActivated: openFolderDialog.open()
+    }
+    Shortcut {
+        sequence: "Ctrl+U"
+        onActivated: openUrlDialog.open()
+    }
+    Shortcut {
+        sequence: "L"
+        onActivated: {
+            if (!root.miniMode) {
+                root.playlistOpen = !root.playlistOpen
+                root.revealHud()
+            }
+        }
+    }
+    Shortcut {
+        sequence: "PgUp"
+        onActivated: root.playlistModel.previous()
+    }
+    Shortcut {
+        sequence: "PgDown"
+        onActivated: root.playlistModel.next(false)
+    }
+    Shortcut {
+        sequence: "["
+        onActivated: {
+            root.mpvController.setSpeed(root.mpvController.speed - 0.1)
+            root.showToast("Speed " + root.mpvController.speed.toFixed(2) + "x", false)
+        }
+    }
+    Shortcut {
+        sequence: "]"
+        onActivated: {
+            root.mpvController.setSpeed(root.mpvController.speed + 0.1)
+            root.showToast("Speed " + root.mpvController.speed.toFixed(2) + "x", false)
+        }
+    }
+    Shortcut {
+        sequence: "Backspace"
+        onActivated: {
+            root.mpvController.setSpeed(1.0)
+            root.showToast("Speed 1.00x", false)
+        }
+    }
+    Shortcut {
+        sequence: "A"
+        onActivated: root.mpvController.cycleAudioTrack()
+    }
+    Shortcut {
+        sequence: "S"
+        onActivated: root.mpvController.cycleSubtitleTrack()
+    }
+    Shortcut {
+        sequence: "T"
+        onActivated: root.setAlwaysOnTop(!root.alwaysOnTop)
+    }
+    Shortcut {
+        sequence: "Ctrl+M"
+        onActivated: root.toggleMiniMode()
     }
 
     // Main video canvas
@@ -206,7 +373,7 @@ ApplicationWindow {
         }
     }
 
-    // Drag-and-drop overlay
+    // Smart drag-and-drop overlay (media, folders, or external subtitles)
     DropArea {
         anchors.fill: parent
         onEntered: drag => {
@@ -215,9 +382,26 @@ ApplicationWindow {
             }
         }
         onDropped: drop => {
-            if (drop.hasUrls && drop.urls.length > 0) {
-                root.mpvController.openMedia(drop.urls[0].toString())
+            if (!drop.hasUrls || drop.urls.length === 0) {
+                return
             }
+
+            if (drop.urls.length === 1) {
+                const dropped = drop.urls[0].toString()
+                if (root.mpvController.hasMedia && root.playlistModel.isSubtitlePath(dropped)) {
+                    root.mpvController.addSubtitleFile(dropped)
+                    root.showToast("Subtitle added", false)
+                    return
+                }
+                root.playlistModel.openFromPath(dropped)
+                return
+            }
+
+            const list = []
+            for (let i = 0; i < drop.urls.length; ++i) {
+                list.push(drop.urls[i].toString())
+            }
+            root.playlistModel.openMultiple(list)
         }
 
         Rectangle {
@@ -231,7 +415,7 @@ ApplicationWindow {
 
             Label {
                 anchors.centerIn: parent
-                text: "Drop media to play"
+                text: "Drop media, folder, or subtitle"
                 color: Theme.textPrimary
                 font.pixelSize: 20
                 font.weight: Font.DemiBold
@@ -242,7 +426,7 @@ ApplicationWindow {
     // Empty-state welcome card
     Rectangle {
         anchors.centerIn: parent
-        width: Math.min(440, root.width - Theme.spaceXl * 2)
+        width: Math.min(480, root.width - Theme.spaceXl * 2)
         implicitHeight: welcomeColumn.implicitHeight + Theme.spaceXl * 2
         radius: Theme.radiusCard
         color: Theme.surfaceGlass
@@ -268,58 +452,72 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
-                text: "Drop any video or audio file anywhere, or open media to begin."
+                text: "Drop any video, audio, or folder anywhere—or pick an option below."
                 color: Theme.textSecondary
-                font.pixelSize: 14
+                font.pixelSize: 13
             }
 
-            Button {
+            RowLayout {
                 Layout.alignment: Qt.AlignHCenter
                 Layout.topMargin: Theme.spaceSm
-                focusPolicy: Qt.NoFocus
-                text: "Open File…"
-                onClicked: openFileDialog.open()
+                spacing: Theme.spaceSm
 
-                contentItem: Label {
-                    text: parent.text
-                    color: Theme.textPrimary
-                    font.pixelSize: 14
-                    font.weight: Font.DemiBold
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                    leftPadding: 14
-                    rightPadding: 14
-                    topPadding: 6
-                    bottomPadding: 6
+                HudButton {
+                    text: "Open File…"
+                    accented: true
+                    onClicked: openFileDialog.open()
                 }
-
-                background: Rectangle {
-                    implicitHeight: 40
-                    radius: Theme.radiusControl
-                    color: parent.hovered ? Theme.accentHover : Theme.accent
-                    Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                HudButton {
+                    text: "Open Folder…"
+                    onClicked: openFolderDialog.open()
+                }
+                HudButton {
+                    text: "Open URL…"
+                    onClicked: openUrlDialog.open()
                 }
             }
 
             Label {
                 Layout.alignment: Qt.AlignHCenter
                 Layout.topMargin: Theme.spaceXs
-                text: "Space: Play/Pause  •  Arrows: Seek/Volume  •  F: Fullscreen  •  O: Open"
+                text: "Space: Play/Pause  •  L: Playlist  •  A/S: Tracks  •  F: Fullscreen"
                 color: Theme.textSecondary
                 font.pixelSize: 11
             }
         }
     }
 
+    // Auto-hiding frameless title bar
+    TitleBar {
+        id: titleBar
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        targetWindow: root
+        windowTitle: root.title
+        alwaysOnTop: root.alwaysOnTop
+        miniMode: root.miniMode
+        isFullscreen: root.isFullscreen
+        isMaximized: root.isMaximized
+        opacity: (root.hudActive || !root.mpvController.hasMedia) ? 1.0 : 0.0
+        visible: opacity > 0.01
+
+        Behavior on opacity { NumberAnimation { duration: Theme.animNormal } }
+
+        onToggleAlwaysOnTop: root.setAlwaysOnTop(!root.alwaysOnTop)
+        onToggleMiniMode: root.toggleMiniMode()
+        onToggleMaximize: root.toggleMaximize()
+    }
+
     // Top-center toast notification
     Rectangle {
         id: toastBanner
         anchors.top: parent.top
-        anchors.topMargin: Theme.spaceXl
+        anchors.topMargin: 58
         anchors.horizontalCenter: parent.horizontalCenter
         width: Math.min(toastLabel.implicitWidth + Theme.spaceXl * 1.5, root.width - 48)
-        height: 36
-        radius: 18
+        height: 34
+        radius: 17
         color: root.toastError ? "#E67F1D1D" : Theme.surfaceElevated
         border.color: root.toastError ? Theme.danger : Theme.borderSubtle
         border.width: 1
@@ -336,259 +534,70 @@ ApplicationWindow {
             elide: Text.ElideRight
             text: root.toastText
             color: Theme.textPrimary
-            font.pixelSize: 13
+            font.pixelSize: 12
             font.weight: Font.Medium
         }
     }
 
-    // Floating auto-hiding translucent bottom HUD pill
-    Rectangle {
-        id: bottomHud
+    // Slide-out smart playlist drawer
+    PlaylistDrawer {
+        id: playlistDrawer
+        anchors.top: parent.top
+        anchors.topMargin: 56
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 120
+        playlistModel: root.playlistModel
+        opened: root.playlistOpen && !root.miniMode
+        onOpenFolderRequested: openFolderDialog.open()
+        onCloseRequested: root.playlistOpen = false
+    }
+
+    // Floating auto-hiding bottom HUD pill
+    PlayerHud {
+        id: playerHud
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.leftMargin: Theme.spaceLg
-        anchors.rightMargin: Theme.spaceLg
-        anchors.bottomMargin: Theme.spaceLg
-        height: 92
-        radius: Theme.radiusPill
-        color: Theme.surfaceGlass
-        border.color: Theme.borderSubtle
-        border.width: 1
-        opacity: root.hudActive || !root.mpvController.hasMedia ? 1.0 : 0.0
+        anchors.leftMargin: root.miniMode ? Theme.spaceSm : Theme.spaceLg
+        anchors.rightMargin: root.miniMode ? Theme.spaceSm : Theme.spaceLg
+        anchors.bottomMargin: root.miniMode ? Theme.spaceSm : Theme.spaceLg
+        mpvController: root.mpvController
+        playlistModel: root.playlistModel
+        playlistOpen: root.playlistOpen
+        miniMode: root.miniMode
+        isFullscreen: root.isFullscreen
+        opacity: (root.hudActive || !root.mpvController.hasMedia || root.playlistOpen) ? 1.0 : 0.0
         visible: opacity > 0.01
 
         Behavior on opacity { NumberAnimation { duration: Theme.animNormal } }
 
-        HoverHandler {
-            id: hudHoverHandler
-            onHoveredChanged: {
-                if (hovered) {
-                    hudHideTimer.stop()
-                } else {
-                    root.revealHud()
-                }
-            }
-        }
-
-        ColumnLayout {
-            anchors.fill: parent
-            anchors.leftMargin: Theme.spaceLg
-            anchors.rightMargin: Theme.spaceLg
-            anchors.topMargin: Theme.spaceSm
-            anchors.bottomMargin: Theme.spaceSm
-            spacing: 4
-
-            // Precision seekbar row
-            Item {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 28
-
-                Slider {
-                    id: seekSlider
-                    anchors.fill: parent
-                    focusPolicy: Qt.NoFocus
-                    enabled: root.mpvController.duration > 0.0
-                    from: 0.0
-                    to: Math.max(1.0, root.mpvController.duration)
-
-                    Binding {
-                        target: seekSlider
-                        property: "value"
-                        value: root.mpvController.position
-                        when: !seekSlider.pressed
-                    }
-
-                    onMoved: root.mpvController.seekAbsolute(value)
-
-                    background: Rectangle {
-                        x: seekSlider.leftPadding
-                        y: seekSlider.topPadding + seekSlider.availableHeight / 2 - height / 2
-                        width: seekSlider.availableWidth
-                        height: seekHoverArea.containsMouse || seekSlider.pressed ? 6 : 4
-                        radius: height / 2
-                        color: Theme.trackBackground
-
-                        Behavior on height { NumberAnimation { duration: Theme.animFast } }
-
-                        Rectangle {
-                            width: seekSlider.visualPosition * parent.width
-                            height: parent.height
-                            radius: parent.radius
-                            color: Theme.accent
-                        }
-                    }
-
-                    handle: Rectangle {
-                        x: seekSlider.leftPadding + seekSlider.visualPosition * (seekSlider.availableWidth - width)
-                        y: seekSlider.topPadding + seekSlider.availableHeight / 2 - height / 2
-                        width: seekHoverArea.containsMouse || seekSlider.pressed ? 14 : 10
-                        height: width
-                        radius: width / 2
-                        color: Theme.textPrimary
-                        visible: seekSlider.enabled
-
-                        Behavior on width { NumberAnimation { duration: Theme.animFast } }
-                    }
-                }
-
-                MouseArea {
-                    id: seekHoverArea
-                    anchors.fill: parent
-                    acceptedButtons: Qt.NoButton
-                    hoverEnabled: true
-
-                    property real hoverRatio: width > 0 ? Math.max(0.0, Math.min(1.0, mouseX / width)) : 0.0
-                    property real hoverSeconds: hoverRatio * root.mpvController.duration
-                }
-
-                // Hover timestamp tooltip
-                Rectangle {
-                    visible: seekHoverArea.containsMouse && root.mpvController.duration > 0.0
-                    x: Math.max(0, Math.min(parent.width - width, seekHoverArea.mouseX - width / 2))
-                    y: -32
-                    width: hoverTimeLabel.implicitWidth + 16
-                    height: 24
-                    radius: 6
-                    color: Theme.surfaceElevated
-                    border.color: Theme.borderSubtle
-                    border.width: 1
-
-                    Label {
-                        id: hoverTimeLabel
-                        anchors.centerIn: parent
-                        text: root.mpvController.formatSeconds(seekHoverArea.hoverSeconds)
-                        color: Theme.textPrimary
-                        font.pixelSize: 11
-                        font.family: "monospace"
-                    }
-                }
-            }
-
-            // Transport & volume controls row
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: Theme.spaceSm
-
-                // Play / Pause button
-                HudButton {
-                    text: root.mpvController.paused ? "Play" : "Pause"
-                    accented: true
-                    enabled: root.mpvController.hasMedia
-                    onClicked: root.mpvController.togglePlayPause()
-                }
-
-                // Stop button
-                HudButton {
-                    text: "Stop"
-                    enabled: root.mpvController.hasMedia
-                    onClicked: root.mpvController.stop()
-                }
-
-                // Timestamp label
-                Label {
-                    Layout.leftMargin: Theme.spaceXs
-                    text: root.mpvController.formattedPosition + " / " + root.mpvController.formattedDuration
-                    color: Theme.textPrimary
-                    font.pixelSize: 12
-                    font.family: "monospace"
-                }
-
-                Item { Layout.fillWidth: true }
-
-                // Open File button
-                HudButton {
-                    text: "Open"
-                    onClicked: openFileDialog.open()
-                }
-
-                // Mute button
-                HudButton {
-                    text: root.mpvController.muted ? "Muted" : Math.round(root.mpvController.volume) + "%"
-                    onClicked: root.mpvController.toggleMute()
-                }
-
-                // Volume slider (0 - 200%)
-                Slider {
-                    id: volumeSlider
-                    Layout.preferredWidth: 110
-                    focusPolicy: Qt.NoFocus
-                    from: 0.0
-                    to: 200.0
-                    stepSize: 1.0
-
-                    Binding {
-                        target: volumeSlider
-                        property: "value"
-                        value: root.mpvController.volume
-                        when: !volumeSlider.pressed
-                    }
-
-                    onMoved: root.mpvController.setVolume(value)
-
-                    background: Rectangle {
-                        x: volumeSlider.leftPadding
-                        y: volumeSlider.topPadding + volumeSlider.availableHeight / 2 - height / 2
-                        width: volumeSlider.availableWidth
-                        height: 4
-                        radius: 2
-                        color: Theme.trackBackground
-
-                        Rectangle {
-                            width: volumeSlider.visualPosition * parent.width
-                            height: parent.height
-                            radius: 2
-                            color: root.mpvController.muted
-                                   ? Theme.textSecondary
-                                   : (root.mpvController.volume > 100.0 ? Theme.boostWarning : Theme.accent)
-                        }
-                    }
-
-                    handle: Rectangle {
-                        x: volumeSlider.leftPadding + volumeSlider.visualPosition * (volumeSlider.availableWidth - width)
-                        y: volumeSlider.topPadding + volumeSlider.availableHeight / 2 - height / 2
-                        width: 12
-                        height: 12
-                        radius: 6
-                        color: Theme.textPrimary
-                    }
-                }
-
-                // Fullscreen toggle
-                HudButton {
-                    text: root.isFullscreen ? "Exit FS" : "Fullscreen"
-                    onClicked: root.toggleFullscreen()
-                }
-            }
-        }
+        onOpenFileRequested: openFileDialog.open()
+        onOpenFolderRequested: openFolderDialog.open()
+        onOpenUrlRequested: openUrlDialog.open()
+        onOpenSubtitleRequested: openSubtitleDialog.open()
+        onTogglePlaylistRequested: root.playlistOpen = !root.playlistOpen
+        onToggleFullscreenRequested: root.toggleFullscreen()
+        onExitMiniModeRequested: root.toggleMiniMode()
+        onHoverActivity: root.revealHud()
     }
 
-    component HudButton: Button {
-        id: btn
-        property bool accented: false
+    // Native system resize handles for frameless window edges and corners
+    ResizeEdge { edges: Qt.LeftEdge; x: 0; y: 6; width: 6; height: root.height - 12; cursor: Qt.SizeHorCursor }
+    ResizeEdge { edges: Qt.RightEdge; x: root.width - 6; y: 6; width: 6; height: root.height - 12; cursor: Qt.SizeHorCursor }
+    ResizeEdge { edges: Qt.TopEdge; x: 6; y: 0; width: root.width - 12; height: 6; cursor: Qt.SizeVerCursor }
+    ResizeEdge { edges: Qt.BottomEdge; x: 6; y: root.height - 6; width: root.width - 12; height: 6; cursor: Qt.SizeVerCursor }
+    ResizeEdge { edges: Qt.TopEdge | Qt.LeftEdge; x: 0; y: 0; width: 8; height: 8; cursor: Qt.SizeFDiagCursor }
+    ResizeEdge { edges: Qt.TopEdge | Qt.RightEdge; x: root.width - 8; y: 0; width: 8; height: 8; cursor: Qt.SizeBDiagCursor }
+    ResizeEdge { edges: Qt.BottomEdge | Qt.LeftEdge; x: 0; y: root.height - 8; width: 8; height: 8; cursor: Qt.SizeBDiagCursor }
+    ResizeEdge { edges: Qt.BottomEdge | Qt.RightEdge; x: root.width - 8; y: root.height - 8; width: 8; height: 8; cursor: Qt.SizeFDiagCursor }
 
-        focusPolicy: Qt.NoFocus
-        implicitHeight: 32
-        implicitWidth: Math.max(58, btnLabel.implicitWidth + 20)
+    component ResizeEdge: MouseArea {
+        required property int edges
+        property int cursor: Qt.ArrowCursor
 
-        contentItem: Label {
-            id: btnLabel
-            text: btn.text
-            color: btn.enabled ? Theme.textPrimary : Theme.textSecondary
-            font.pixelSize: 12
-            font.weight: Font.Medium
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-        }
-
-        background: Rectangle {
-            radius: Theme.radiusControl
-            color: {
-                if (!btn.enabled) return "#14FFFFFF"
-                if (btn.accented) return btn.hovered ? Theme.accentHover : Theme.accent
-                return btn.hovered ? Theme.surfaceHover : "#18FFFFFF"
-            }
-            Behavior on color { ColorAnimation { duration: Theme.animFast } }
-        }
+        enabled: !root.isFullscreen && !root.isMaximized
+        visible: enabled
+        cursorShape: cursor
+        onPressed: root.startSystemResize(edges)
     }
 }
