@@ -118,7 +118,8 @@ Popup {
 
             ComboBox {
                 id: langCombo
-                Layout.preferredWidth: 108
+                Layout.preferredWidth: 112
+                implicitHeight: 34
                 textRole: "label"
                 valueRole: "code"
                 model: [
@@ -134,6 +135,83 @@ Popup {
                     { code: "bn", label: "Bengali" },
                     { code: "all", label: "Any" }
                 ]
+
+                contentItem: Text {
+                    leftPadding: 10
+                    rightPadding: langCombo.indicator.width + 6
+                    text: langCombo.displayText
+                    color: Theme.textPrimary
+                    font.pixelSize: 12
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
+                }
+
+                indicator: Text {
+                    x: langCombo.width - width - 10
+                    y: langCombo.topPadding + (langCombo.availableHeight - height) / 2
+                    text: "▾"
+                    color: Theme.textSecondary
+                    font.pixelSize: 11
+                }
+
+                background: Rectangle {
+                    implicitWidth: 112
+                    implicitHeight: 34
+                    radius: Theme.radiusControl
+                    color: "#1CFFFFFF"
+                    border.color: (langCombo.activeFocus || langCombo.popup.visible)
+                                  ? Theme.accent : Theme.borderSubtle
+                    border.width: 1
+                }
+
+                delegate: ItemDelegate {
+                    id: langDelegate
+                    required property var modelData
+                    required property int index
+
+                    width: langCombo.popup.width - 8
+                    height: 30
+                    highlighted: langCombo.highlightedIndex === index
+
+                    contentItem: Text {
+                        text: langDelegate.modelData.label
+                        color: (langDelegate.highlighted || langCombo.currentIndex === langDelegate.index)
+                               ? Theme.textPrimary : Theme.textSecondary
+                        font.pixelSize: 12
+                        font.weight: langCombo.currentIndex === langDelegate.index ? Font.DemiBold : Font.Normal
+                        verticalAlignment: Text.AlignVCenter
+                        elide: Text.ElideRight
+                    }
+
+                    background: Rectangle {
+                        radius: 6
+                        color: langDelegate.highlighted
+                               ? Theme.surfaceHover
+                               : (langCombo.currentIndex === langDelegate.index ? Theme.activePill : "transparent")
+                    }
+                }
+
+                popup: Popup {
+                    y: langCombo.height + 4
+                    width: langCombo.width
+                    implicitHeight: Math.min(240, contentItem.implicitHeight + 8)
+                    padding: 4
+
+                    contentItem: ListView {
+                        clip: true
+                        implicitHeight: contentHeight
+                        model: langCombo.popup.visible ? langCombo.delegateModel : null
+                        currentIndex: langCombo.highlightedIndex
+                        ScrollIndicator.vertical: ScrollIndicator {}
+                    }
+
+                    background: Rectangle {
+                        radius: Theme.radiusControl
+                        color: Theme.popupGlass
+                        border.color: Theme.borderGlass
+                        border.width: 1
+                    }
+                }
             }
 
             HudButton {
