@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
 import SourceMediaPlayer
 
 Item {
@@ -23,6 +24,9 @@ Item {
 
     readonly property bool showSecondaryIcons: !hud.miniMode && hud.width >= 860
     readonly property bool showVolumeSlider: !hud.miniMode && hud.width >= 740
+    readonly property real maxPopupHeight: Math.max(
+        160,
+        (hud.Window.window ? hud.Window.window.height : 500) - 160)
 
     readonly property bool interacting: hudHoverHandler.hovered
         || seekSlider.pressed
@@ -510,6 +514,7 @@ Item {
                             width: 240
                             padding: 6
                             closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+                            onOpened: audioFlick.contentY = 0
 
                             background: Rectangle {
                                 radius: Theme.radiusControl
@@ -518,26 +523,44 @@ Item {
                                 border.width: 1
                             }
 
-                            contentItem: ColumnLayout {
-                                spacing: 2
-                                Label {
-                                    visible: hud.mpvController.audioTracks.length === 0
-                                    Layout.fillWidth: true
-                                    padding: 8
-                                    text: "No audio tracks"
-                                    color: Theme.textSecondary
-                                    font.pixelSize: 12
+                            contentItem: Flickable {
+                                id: audioFlick
+                                implicitWidth: audioPopup.availableWidth
+                                implicitHeight: Math.min(audioTracksCol.implicitHeight, hud.maxPopupHeight)
+                                contentWidth: width
+                                contentHeight: audioTracksCol.implicitHeight
+                                clip: true
+                                boundsBehavior: Flickable.StopAtBounds
+                                flickableDirection: Flickable.VerticalFlick
+
+                                ScrollBar.vertical: ScrollBar {
+                                    id: audioScrollBar
+                                    policy: ScrollBar.AsNeeded
                                 }
-                                Repeater {
-                                    model: hud.mpvController.audioTracks
-                                    delegate: MenuOptionItem {
-                                        required property var modelData
+
+                                ColumnLayout {
+                                    id: audioTracksCol
+                                    width: audioFlick.width - (audioScrollBar.visible ? 10 : 0)
+                                    spacing: 2
+                                    Label {
+                                        visible: hud.mpvController.audioTracks.length === 0
                                         Layout.fillWidth: true
-                                        text: modelData.title
-                                        selected: hud.mpvController.activeAudioId === modelData.id
-                                        onClicked: {
-                                            hud.mpvController.setAudioTrack(modelData.id)
-                                            audioPopup.close()
+                                        padding: 8
+                                        text: "No audio tracks"
+                                        color: Theme.textSecondary
+                                        font.pixelSize: 12
+                                    }
+                                    Repeater {
+                                        model: hud.mpvController.audioTracks
+                                        delegate: MenuOptionItem {
+                                            required property var modelData
+                                            Layout.fillWidth: true
+                                            text: modelData.title
+                                            selected: hud.mpvController.activeAudioId === modelData.id
+                                            onClicked: {
+                                                hud.mpvController.setAudioTrack(modelData.id)
+                                                audioPopup.close()
+                                            }
                                         }
                                     }
                                 }
@@ -563,6 +586,7 @@ Item {
                             width: 250
                             padding: 6
                             closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+                            onOpened: subFlick.contentY = 0
 
                             background: Rectangle {
                                 radius: Theme.radiusControl
@@ -574,26 +598,49 @@ Item {
                             contentItem: ColumnLayout {
                                 spacing: 2
 
-                                MenuOptionItem {
+                                Flickable {
+                                    id: subFlick
                                     Layout.fillWidth: true
-                                    text: "Off"
-                                    selected: hud.mpvController.activeSubtitleId === 0
-                                    onClicked: {
-                                        hud.mpvController.setSubtitleTrack(0)
-                                        subPopup.close()
-                                    }
-                                }
+                                    Layout.preferredHeight: Math.min(subTracksCol.implicitHeight, Math.max(110, hud.maxPopupHeight - 84))
+                                    Layout.maximumHeight: Math.max(110, hud.maxPopupHeight - 84)
+                                    contentWidth: width
+                                    contentHeight: subTracksCol.implicitHeight
+                                    clip: true
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    flickableDirection: Flickable.VerticalFlick
 
-                                Repeater {
-                                    model: hud.mpvController.subtitleTracks
-                                    delegate: MenuOptionItem {
-                                        required property var modelData
-                                        Layout.fillWidth: true
-                                        text: modelData.title
-                                        selected: hud.mpvController.activeSubtitleId === modelData.id
-                                        onClicked: {
-                                            hud.mpvController.setSubtitleTrack(modelData.id)
-                                            subPopup.close()
+                                    ScrollBar.vertical: ScrollBar {
+                                        id: subScrollBar
+                                        policy: ScrollBar.AsNeeded
+                                    }
+
+                                    ColumnLayout {
+                                        id: subTracksCol
+                                        width: subFlick.width - (subScrollBar.visible ? 10 : 0)
+                                        spacing: 2
+
+                                        MenuOptionItem {
+                                            Layout.fillWidth: true
+                                            text: "Off"
+                                            selected: hud.mpvController.activeSubtitleId === 0
+                                            onClicked: {
+                                                hud.mpvController.setSubtitleTrack(0)
+                                                subPopup.close()
+                                            }
+                                        }
+
+                                        Repeater {
+                                            model: hud.mpvController.subtitleTracks
+                                            delegate: MenuOptionItem {
+                                                required property var modelData
+                                                Layout.fillWidth: true
+                                                text: modelData.title
+                                                selected: hud.mpvController.activeSubtitleId === modelData.id
+                                                onClicked: {
+                                                    hud.mpvController.setSubtitleTrack(modelData.id)
+                                                    subPopup.close()
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -782,6 +829,7 @@ Item {
                             width: 205
                             padding: 6
                             closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+                            onOpened: openFlick.contentY = 0
 
                             background: Rectangle {
                                 radius: Theme.radiusControl
@@ -790,117 +838,135 @@ Item {
                                 border.width: 1
                             }
 
-                            contentItem: ColumnLayout {
-                                spacing: 2
-                                MenuOptionItem {
-                                    Layout.fillWidth: true
-                                    text: "Open File… (Ctrl+O)"
-                                    onClicked: {
-                                        openPopup.close()
-                                        hud.openFileRequested()
-                                    }
-                                }
-                                MenuOptionItem {
-                                    Layout.fillWidth: true
-                                    text: "Open Folder… (Ctrl+Shift+O)"
-                                    onClicked: {
-                                        openPopup.close()
-                                        hud.openFolderRequested()
-                                    }
-                                }
-                                MenuOptionItem {
-                                    Layout.fillWidth: true
-                                    text: "Open URL… (Ctrl+U)"
-                                    onClicked: {
-                                        openPopup.close()
-                                        hud.openUrlRequested()
-                                    }
+                            contentItem: Flickable {
+                                id: openFlick
+                                implicitWidth: openPopup.availableWidth
+                                implicitHeight: Math.min(openMenuCol.implicitHeight, hud.maxPopupHeight)
+                                contentWidth: width
+                                contentHeight: openMenuCol.implicitHeight
+                                clip: true
+                                boundsBehavior: Flickable.StopAtBounds
+                                flickableDirection: Flickable.VerticalFlick
+
+                                ScrollBar.vertical: ScrollBar {
+                                    id: openScrollBar
+                                    policy: ScrollBar.AsNeeded
                                 }
 
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    Layout.topMargin: 2
-                                    Layout.bottomMargin: 2
-                                    height: 1
-                                    color: Theme.borderSubtle
-                                }
-
-                                MenuOptionItem {
-                                    Layout.fillWidth: true
-                                    enabled: hud.mpvController.hasMedia && !hud.mpvController.isAudioOnly
-                                    text: "Take Screenshot (Ctrl+S)"
-                                    onClicked: {
-                                        openPopup.close()
-                                        hud.takeScreenshotRequested()
+                                ColumnLayout {
+                                    id: openMenuCol
+                                    width: openFlick.width - (openScrollBar.visible ? 10 : 0)
+                                    spacing: 2
+                                    MenuOptionItem {
+                                        Layout.fillWidth: true
+                                        text: "Open File… (Ctrl+O)"
+                                        onClicked: {
+                                            openPopup.close()
+                                            hud.openFileRequested()
+                                        }
                                     }
-                                }
-
-                                MenuOptionItem {
-                                    Layout.fillWidth: true
-                                    enabled: hud.mpvController.hasMedia && hud.isLocalMedia
-                                    text: "Lossless Clip Trimmer… (Ctrl+E)"
-                                    onClicked: {
-                                        openPopup.close()
-                                        hud.openClipTrimmerRequested()
+                                    MenuOptionItem {
+                                        Layout.fillWidth: true
+                                        text: "Open Folder… (Ctrl+Shift+O)"
+                                        onClicked: {
+                                            openPopup.close()
+                                            hud.openFolderRequested()
+                                        }
                                     }
-                                }
-
-                                MenuOptionItem {
-                                    Layout.fillWidth: true
-                                    enabled: hud.mpvController.hasMedia
-                                    text: "Online Subtitles… (Ctrl+Shift+S)"
-                                    onClicked: {
-                                        openPopup.close()
-                                        hud.openOnlineSubtitlesRequested()
+                                    MenuOptionItem {
+                                        Layout.fillWidth: true
+                                        text: "Open URL… (Ctrl+U)"
+                                        onClicked: {
+                                            openPopup.close()
+                                            hud.openUrlRequested()
+                                        }
                                     }
-                                }
 
-                                MenuOptionItem {
-                                    Layout.fillWidth: true
-                                    visible: !hud.showSecondaryIcons
-                                    enabled: hud.mpvController.hasMedia
-                                    text: "Cycle A–B Loop (R)"
-                                    onClicked: {
-                                        openPopup.close()
-                                        hud.abLoopCycleRequested()
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        Layout.topMargin: 2
+                                        Layout.bottomMargin: 2
+                                        height: 1
+                                        color: Theme.borderSubtle
                                     }
-                                }
 
-                                MenuOptionItem {
-                                    Layout.fillWidth: true
-                                    visible: !hud.showSecondaryIcons
-                                    enabled: hud.mpvController.hasMedia
-                                    text: "Add Bookmark (B)"
-                                    onClicked: {
-                                        openPopup.close()
-                                        hud.addBookmarkRequested()
+                                    MenuOptionItem {
+                                        Layout.fillWidth: true
+                                        enabled: hud.mpvController.hasMedia && !hud.mpvController.isAudioOnly
+                                        text: "Take Screenshot (Ctrl+S)"
+                                        onClicked: {
+                                            openPopup.close()
+                                            hud.takeScreenshotRequested()
+                                        }
                                     }
-                                }
 
-                                MenuOptionItem {
-                                    Layout.fillWidth: true
-                                    visible: !hud.showSecondaryIcons
-                                    text: "Live Stats HUD (Tab)"
-                                    onClicked: {
-                                        openPopup.close()
-                                        hud.toggleStatsRequested()
+                                    MenuOptionItem {
+                                        Layout.fillWidth: true
+                                        enabled: hud.mpvController.hasMedia && hud.isLocalMedia
+                                        text: "Lossless Clip Trimmer… (Ctrl+E)"
+                                        onClicked: {
+                                            openPopup.close()
+                                            hud.openClipTrimmerRequested()
+                                        }
                                     }
-                                }
 
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    Layout.topMargin: 2
-                                    Layout.bottomMargin: 2
-                                    height: 1
-                                    color: Theme.borderSubtle
-                                }
+                                    MenuOptionItem {
+                                        Layout.fillWidth: true
+                                        enabled: hud.mpvController.hasMedia
+                                        text: "Online Subtitles… (Ctrl+Shift+S)"
+                                        onClicked: {
+                                            openPopup.close()
+                                            hud.openOnlineSubtitlesRequested()
+                                        }
+                                    }
 
-                                MenuOptionItem {
-                                    Layout.fillWidth: true
-                                    text: "Preferences & Hotkeys… (Ctrl+,)"
-                                    onClicked: {
-                                        openPopup.close()
-                                        hud.openPreferencesRequested()
+                                    MenuOptionItem {
+                                        Layout.fillWidth: true
+                                        visible: !hud.showSecondaryIcons
+                                        enabled: hud.mpvController.hasMedia
+                                        text: "Cycle A–B Loop (R)"
+                                        onClicked: {
+                                            openPopup.close()
+                                            hud.abLoopCycleRequested()
+                                        }
+                                    }
+
+                                    MenuOptionItem {
+                                        Layout.fillWidth: true
+                                        visible: !hud.showSecondaryIcons
+                                        enabled: hud.mpvController.hasMedia
+                                        text: "Add Bookmark (B)"
+                                        onClicked: {
+                                            openPopup.close()
+                                            hud.addBookmarkRequested()
+                                        }
+                                    }
+
+                                    MenuOptionItem {
+                                        Layout.fillWidth: true
+                                        visible: !hud.showSecondaryIcons
+                                        text: "Live Stats HUD (Tab)"
+                                        onClicked: {
+                                            openPopup.close()
+                                            hud.toggleStatsRequested()
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        Layout.topMargin: 2
+                                        Layout.bottomMargin: 2
+                                        height: 1
+                                        color: Theme.borderSubtle
+                                    }
+
+                                    MenuOptionItem {
+                                        Layout.fillWidth: true
+                                        text: "Preferences & Hotkeys… (Ctrl+,)"
+                                        onClicked: {
+                                            openPopup.close()
+                                            hud.openPreferencesRequested()
+                                        }
                                     }
                                 }
                             }
