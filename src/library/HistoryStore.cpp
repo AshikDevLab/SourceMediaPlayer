@@ -1,4 +1,5 @@
 #include "library/HistoryStore.hpp"
+#include "library/LibraryParser.hpp"
 
 #include <sqlite3.h>
 
@@ -6,6 +7,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
+#include <QRegularExpression>
 #include <QVariantMap>
 
 #include <algorithm>
@@ -72,6 +74,54 @@ QString columnText(sqlite3_stmt *stmt, int col)
     const auto *txt = reinterpret_cast<const char *>(sqlite3_column_text(stmt, col));
     const int bytes = sqlite3_column_bytes(stmt, col);
     return txt != nullptr ? QString::fromUtf8(txt, bytes) : QString{};
+}
+
+bool looksLikeSpamOrRawPath(const QString &title)
+{
+    const QString t = title.trimmed();
+    if (t.isEmpty()) {
+        return true;
+    }
+    if (t.contains(QStringLiteral("\\\\"))
+        || t.contains(QRegularExpression(QStringLiteral("^[A-Za-z]:\\\\")))
+        || t.contains(QStringLiteral("**"))
+        || t.contains(QLatin1Char('|'))
+        || t.contains(QRegularExpression(
+               QStringLiteral("(visit\\s*&\\s*support|encoder\\s*output|\\.[a-z]{2,4}\\b|\\b(1080p|720p|2160p|x264|x265|hevc|10bit|dual-audio|web-dl|webrip|bluray)\\b)"),
+               QRegularExpression::CaseInsensitiveOption))) {
+        return true;
+    }
+    return false;
+}
+
+QString cleanDisplayTitle(const QString &mediaPath, const QString &rawTitle)
+{
+    const QString trimmed = rawTitle.trimmed();
+    if (!looksLikeSpamOrRawPath(trimmed)) {
+        return trimmed;
+    }
+
+    if (!mediaPath.isEmpty() && !mediaPath.contains(QStringLiteral("://"))) {
+        const LibraryParser::ParsedMediaInfo parsed = LibraryParser::parseFilePath(mediaPath);
+        if (parsed.mediaType == QLatin1String("episode") && !parsed.seriesName.isEmpty()) {
+            const QString epCode = QStringLiteral("S%1E%2")
+                                       .arg(parsed.season, 2, 10, QLatin1Char('0'))
+                                       .arg(parsed.episode, 2, 10, QLatin1Char('0'));
+            if (parsed.title.isEmpty() || parsed.title == epCode) {
+                return QStringLiteral("%1 • %2").arg(parsed.seriesName, epCode);
+            }
+            return QStringLiteral("%1 • %2 %3").arg(parsed.seriesName, epCode, parsed.title);
+        }
+        if (!parsed.title.isEmpty()) {
+            return parsed.title;
+        }
+    }
+
+    QString fallback = QFileInfo(mediaPath).completeBaseName();
+    fallback.replace(QLatin1Char('.'), QLatin1Char(' '));
+    fallback.replace(QLatin1Char('_'), QLatin1Char(' '));
+    fallback.replace(QRegularExpression(QStringLiteral("\\s+")), QStringLiteral(" "));
+    return fallback.trimmed().isEmpty() ? trimmed : fallback.trimmed();
 }
 
 } // namespace
@@ -158,9 +208,7 @@ void HistoryStore::saveProgress(
         storedPos = 0.0;
     }
 
-    const QString effectiveTitle = title.isEmpty()
-        ? QFileInfo(mediaPath).completeBaseName()
-        : title;
+    const QString effectiveTitle = cleanDisplayTitle(mediaPath, title);
     const qint64 now = QDateTime::currentSecsSinceEpoch();
 
     bool ok = false;
@@ -314,7 +362,7 @@ QVariantList HistoryStore::recentHistory(int limit) const
     const SqliteStmtPtr stmt = prepareStmt(
         m_db.get(),
         "SELECT media_path, title, position, duration, updated_at "
-        "FROM playback_history ORDER BY updated_at DESC LIMIT ?1;");
+        "FROM playback_history ORDER BY updated_at DESC, rowid DESC LIMIT ?1;");
     if (!stmt) {
         return result;
     }
@@ -324,8 +372,10 @@ QVariantList HistoryStore::recentHistory(int limit) const
         const double pos = sqlite3_column_double(stmt.get(), 2);
         const double dur = sqlite3_column_double(stmt.get(), 3);
         QVariantMap row;
-        row.insert(QStringLiteral("mediaPath"), columnText(stmt.get(), 0));
-        row.insert(QStringLiteral("title"), columnText(stmt.get(), 1));
+        const QString mediaPath = columnText(stmt.get(), 0);
+        const QString rawTitle = columnText(stmt.get(), 1);
+        row.insert(QStringLiteral("mediaPath"), mediaPath);
+        row.insert(QStringLiteral("title"), cleanDisplayTitle(mediaPath, rawTitle));
         row.insert(QStringLiteral("position"), pos);
         row.insert(QStringLiteral("duration"), dur);
         row.insert(QStringLiteral("formattedPosition"), formatTimestamp(pos));

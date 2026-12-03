@@ -15,8 +15,10 @@ ApplicationWindow {
     required property SettingsStore settingsStore
     required property HotkeyStore hotkeyStore
     required property SubtitleSearchService subtitleSearchService
+    required property LibraryStore libraryStore
 
     property bool hudActive: true
+    property bool libraryOpen: false
     property bool playlistOpen: false
     property bool studioOpen: false
     property bool statsOpen: false
@@ -44,6 +46,7 @@ ApplicationWindow {
                                     || subtitleSearchDialog.visible
                                     || openUrlDialog.visible
                                     || clipExportDialog.visible
+    readonly property bool textInputActive: modalOpen || (libraryOpen && libraryView.searchFocused)
 
     width: settingsStore.windowWidth
     height: settingsStore.windowHeight
@@ -53,7 +56,7 @@ ApplicationWindow {
     color: Theme.background
     flags: Qt.Window | Qt.FramelessWindowHint
     title: mpvController.hasMedia && mpvController.mediaTitle.length > 0
-           ? mpvController.mediaTitle + " — SourceMediaPlayer"
+           ? mpvController.mediaTitle
            : "SourceMediaPlayer"
 
     function revealHud() {
@@ -117,6 +120,7 @@ ApplicationWindow {
             root.savedAlwaysOnTop = root.alwaysOnTop
             root.playlistOpen = false
             root.studioOpen = false
+            root.libraryOpen = false
             root.miniMode = true
             root.alwaysOnTop = root.windowController.setAlwaysOnTop(root, true)
             root.width = 480
@@ -157,7 +161,7 @@ ApplicationWindow {
     }
 
     function refreshRecentHistory() {
-        root.recentItems = root.historyStore.recentHistory(5)
+        root.recentItems = root.historyStore.recentHistory(3)
     }
 
     Component.onCompleted: root.refreshRecentHistory()
@@ -209,7 +213,9 @@ ApplicationWindow {
 
         function onHasMediaChanged() {
             root.revealHud()
-            if (!root.mpvController.hasMedia) {
+            if (root.mpvController.hasMedia) {
+                root.libraryOpen = false
+            } else {
                 root.refreshRecentHistory()
             }
         }
@@ -244,6 +250,7 @@ ApplicationWindow {
         }
 
         function onFileLoaded() {
+            root.libraryOpen = false
             root.trackedPath = root.mpvController.currentPath
             root.trackedTitle = root.mpvController.mediaTitle
             root.trackedDur = root.mpvController.duration
@@ -383,6 +390,12 @@ ApplicationWindow {
         onAccepted: root.playlistModel.openFromPath(selectedFolder.toString())
     }
 
+    FolderDialog {
+        id: addLibraryFolderDialog
+        title: "Add Folder to Cinema Library"
+        onAccepted: root.libraryStore.addFolder(selectedFolder.toString())
+    }
+
     FileDialog {
         id: openShaderDialog
         title: "Load Custom GLSL Shader"
@@ -481,15 +494,32 @@ ApplicationWindow {
         onActivated: root.toggleFullscreen()
     }
     Shortcut {
-        enabled: !root.modalOpen
+        enabled: !root.textInputActive
         sequence: "Escape"
         onActivated: {
-            if (root.studioOpen) {
+            if (root.libraryOpen) {
+                root.libraryOpen = false
+            } else if (root.studioOpen) {
                 root.studioOpen = false
             } else if (root.playlistOpen) {
                 root.playlistOpen = false
             } else if (root.isFullscreen) {
                 root.showNormal()
+            }
+        }
+    }
+    Shortcut {
+        enabled: !root.textInputActive
+        context: Qt.ApplicationShortcut
+        sequence: root.hotkeyStore.bindings.library || "H"
+        onActivated: {
+            if (!root.miniMode) {
+                root.libraryOpen = !root.libraryOpen
+                if (root.libraryOpen) {
+                    root.playlistOpen = false
+                    root.studioOpen = false
+                }
+                root.revealHud()
             }
         }
     }
@@ -764,6 +794,14 @@ ApplicationWindow {
             text: "Open URL…"
             onTriggered: openUrlDialog.open()
         }
+        MenuItem {
+            enabled: !root.miniMode
+            text: "Cinema Library Hub (H)"
+            onTriggered: {
+                root.libraryOpen = !root.libraryOpen
+                root.revealHud()
+            }
+        }
         MenuSeparator {
             contentItem: Rectangle { implicitHeight: 1; color: Theme.borderSubtle }
         }
@@ -961,13 +999,13 @@ ApplicationWindow {
     // Empty-state welcome card
     Rectangle {
         anchors.centerIn: parent
-        width: Math.min(480, root.width - Theme.spaceXl * 2)
+        width: Math.min(500, root.width - Theme.spaceXl * 2)
         implicitHeight: welcomeColumn.implicitHeight + Theme.spaceXl * 2
         radius: Theme.radiusCard
         color: Theme.surfaceGlass
         border.color: Theme.borderSubtle
         border.width: 1
-        visible: !root.mpvController.hasMedia
+        visible: !root.mpvController.hasMedia && !root.libraryOpen
 
         ColumnLayout {
             id: welcomeColumn
@@ -1009,6 +1047,10 @@ ApplicationWindow {
                 HudButton {
                     text: "Open URL…"
                     onClicked: openUrlDialog.open()
+                }
+                HudButton {
+                    text: "Cinema Library"
+                    onClicked: root.libraryOpen = true
                 }
             }
 
@@ -1138,6 +1180,24 @@ ApplicationWindow {
         }
     }
 
+    // Zero-Server Local Cinema Library Hub (Infuse / Plex feel)
+    LibraryView {
+        id: libraryView
+        anchors.fill: parent
+        libraryStore: root.libraryStore
+        historyStore: root.historyStore
+        mpvController: root.mpvController
+        visible: root.libraryOpen && !root.miniMode
+        onPlayMediaRequested: path => {
+            root.libraryOpen = false
+            root.playlistModel.openFromPath(path)
+        }
+        onAddFolderRequested: addLibraryFolderDialog.open()
+        onOpenFileRequested: openFileDialog.open()
+        onOpenUrlRequested: openUrlDialog.open()
+        onCloseLibraryRequested: root.libraryOpen = false
+    }
+
     // Auto-hiding frameless title bar
     TitleBar {
         id: titleBar
@@ -1150,11 +1210,22 @@ ApplicationWindow {
         miniMode: root.miniMode
         isFullscreen: root.isFullscreen
         isMaximized: root.isMaximized
-        opacity: (root.hudActive || !root.mpvController.hasMedia || root.mpvController.isAudioOnly) ? 1.0 : 0.0
+        libraryOpen: root.libraryOpen
+        opacity: (root.hudActive || !root.mpvController.hasMedia || root.mpvController.isAudioOnly || root.libraryOpen) ? 1.0 : 0.0
         visible: opacity > 0.01
 
         Behavior on opacity { NumberAnimation { duration: Theme.animNormal } }
 
+        onToggleLibrary: {
+            if (!root.miniMode) {
+                root.libraryOpen = !root.libraryOpen
+                if (root.libraryOpen) {
+                    root.playlistOpen = false
+                    root.studioOpen = false
+                }
+                root.revealHud()
+            }
+        }
         onToggleAlwaysOnTop: root.setAlwaysOnTop(!root.alwaysOnTop)
         onToggleMiniMode: root.toggleMiniMode()
         onToggleMaximize: root.toggleMaximize()
@@ -1243,7 +1314,7 @@ ApplicationWindow {
         miniMode: root.miniMode
         isFullscreen: root.isFullscreen
         currentBookmarks: root.currentBookmarks
-        opacity: (root.hudActive || !root.mpvController.hasMedia || root.mpvController.isAudioOnly || root.playlistOpen || root.studioOpen) ? 1.0 : 0.0
+        opacity: (!root.libraryOpen && (root.hudActive || !root.mpvController.hasMedia || root.mpvController.isAudioOnly || root.playlistOpen || root.studioOpen)) ? 1.0 : 0.0
         visible: opacity > 0.01
 
         Behavior on opacity { NumberAnimation { duration: Theme.animNormal } }

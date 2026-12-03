@@ -73,6 +73,10 @@ target_link_libraries(smp_engine PUBLIC
 smp_enable_strict_warnings(smp_engine)
 
 add_library(smp_library STATIC
+    src/library/LibraryParser.hpp
+    src/library/LibraryParser.cpp
+    src/library/LibraryStore.hpp
+    src/library/LibraryStore.cpp
     src/library/MediaScanner.hpp
     src/library/MediaScanner.cpp
     src/library/PlaylistModel.hpp
@@ -183,12 +187,13 @@ set_source_files_properties(qml/overlays/MusicView.qml PROPERTIES QT_RESOURCE_AL
 set_source_files_properties(qml/overlays/ClipExportDialog.qml PROPERTIES QT_RESOURCE_ALIAS ClipExportDialog.qml)
 set_source_files_properties(qml/overlays/PreferencesDialog.qml PROPERTIES QT_RESOURCE_ALIAS PreferencesDialog.qml)
 set_source_files_properties(qml/overlays/SubtitleSearchDialog.qml PROPERTIES QT_RESOURCE_ALIAS SubtitleSearchDialog.qml)
+set_source_files_properties(qml/views/LibraryView.qml PROPERTIES QT_RESOURCE_ALIAS LibraryView.qml)
 
 set(SMP_ICON_NAMES
     play pause prev next
     volume-high volume-low volume-mute
     subtitles audio loop bookmark stats playlist folder-open sliders
-    camera scissors music
+    camera scissors music library
     fullscreen fullscreen-exit
     pin mini minimize maximize restore close
     shuffle repeat trash
@@ -225,6 +230,7 @@ qt_add_qml_module(sourcemediaplayer
         qml/overlays/ClipExportDialog.qml
         qml/overlays/PreferencesDialog.qml
         qml/overlays/SubtitleSearchDialog.qml
+        qml/views/LibraryView.qml
     RESOURCES
         ${SMP_ICON_FILES}
         resources/desktop/org.aisdevlab.SourceMediaPlayer.svg
@@ -349,6 +355,16 @@ target_link_libraries(test_subtitle_search PRIVATE
 )
 smp_enable_strict_warnings(test_subtitle_search)
 add_test(NAME test_subtitle_search COMMAND test_subtitle_search)
+
+add_executable(test_library_store
+    tests/test_library_store.cpp
+)
+target_link_libraries(test_library_store PRIVATE
+    smp_library
+    Qt6::Test
+)
+smp_enable_strict_warnings(test_library_store)
+add_test(NAME test_library_store COMMAND test_library_store)
 
 include(GNUInstallDirs)
 

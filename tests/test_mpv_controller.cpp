@@ -142,6 +142,27 @@ private slots:
         QCOMPARE(controller.subScale(), 1.0);
         QCOMPARE(controller.subPos(), 100);
     }
+
+    void displayTitleSanitization()
+    {
+        QCOMPARE(
+            smp::MpvController::sanitizeDisplayTitle(
+                QStringLiteral("\\\\LIL-ALIENR2\\Encoder Output\\Friends Season 2 (1080p BD x265 10bit Joy)\\Friends S02E16 The One Where Joey Moves Out 1080p BluRay Remux AVC DD 5.1-KST (1080p x265 10bit Joy).mkv"),
+                QStringLiteral("/HDD/Friends/s2/Friends S02E16 The One Where Joey Moves Out (1080p x265 10bit Joy).mkv")),
+            QStringLiteral("Friends • S02E16 The One Where Joey Moves Out"));
+
+        QCOMPARE(
+            smp::MpvController::sanitizeDisplayTitle(
+                QStringLiteral("PSArips.com | Dark.S01E03.Past.and.Present.DUAL-AUDIO.GER-ENG.1080p"),
+                QStringLiteral("/HDD/Dark/Dark.S01E03.Past.and.Present.1080p.mkv")),
+            QStringLiteral("Dark • S01E03 Past and Present"));
+
+        QCOMPARE(
+            smp::MpvController::sanitizeDisplayTitle(
+                QStringLiteral("Nocturne Op. 9 No. 2"),
+                QStringLiteral("/Music/01 Nocturne.flac")),
+            QStringLiteral("Nocturne Op. 9 No. 2"));
+    }
 };
 
 QTEST_MAIN(TestMpvController)

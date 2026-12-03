@@ -64,6 +64,24 @@ private slots:
         reopened.clearHistory();
         QCOMPARE(histSpy.count(), 3);
         QCOMPARE(reopened.recentHistory(10).size(), 0);
+
+        // Verify spammy MKV metadata & UNC encoder paths sanitize cleanly via LibraryParser
+        reopened.saveProgress(
+            QStringLiteral("/shows/Dark/S01E03 Past and Present (1080p x265).mkv"),
+            QStringLiteral("PSArips.com | Dark.S01E03.Past.and.Present.DUAL-AUDIO.GER-ENG"),
+            300.0,
+            2700.0);
+        reopened.saveProgress(
+            QStringLiteral("/shows/Friends/s2/Friends S02E01 The One.mkv"),
+            QStringLiteral("\\\\LIL-ALIENR2\\Encoder Output\\Friends Season 2 (1080p BD x265)"),
+            120.0,
+            1350.0);
+        const QVariantList sanitized = reopened.recentHistory(10);
+        QCOMPARE(sanitized.size(), 2);
+        QCOMPARE(sanitized.at(0).toMap().value(QStringLiteral("title")).toString(),
+                 QStringLiteral("Friends • S02E01 The One"));
+        QCOMPARE(sanitized.at(1).toMap().value(QStringLiteral("title")).toString(),
+                 QStringLiteral("Dark • S01E03 Past and Present"));
     }
 
     void bookmarksCrudAndOrdering()

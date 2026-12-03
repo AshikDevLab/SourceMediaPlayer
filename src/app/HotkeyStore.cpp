@@ -54,6 +54,7 @@ void HotkeyStore::initDefaults()
         {QStringLiteral("volumeDown"), QStringLiteral("Volume -5%"), QStringLiteral("Down"), QStringLiteral("Down")},
         {QStringLiteral("mute"), QStringLiteral("Mute / Unmute"), QStringLiteral("M"), QStringLiteral("M")},
         {QStringLiteral("fullscreen"), QStringLiteral("Toggle Fullscreen"), QStringLiteral("F"), QStringLiteral("F")},
+        {QStringLiteral("library"), QStringLiteral("Cinema Library Hub"), QStringLiteral("H"), QStringLiteral("H")},
         {QStringLiteral("openFile"), QStringLiteral("Open File"), QStringLiteral("O"), QStringLiteral("O")},
         {QStringLiteral("playlist"), QStringLiteral("Playlist Drawer"), QStringLiteral("L"), QStringLiteral("L")},
         {QStringLiteral("studio"), QStringLiteral("Pro Studio Drawer"), QStringLiteral("E"), QStringLiteral("E")},

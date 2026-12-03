@@ -7,6 +7,7 @@
 #include <QString>
 
 #include <condition_variable>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -41,6 +42,7 @@ private:
     std::mutex m_queueMutex;
     std::condition_variable m_queueCv;
     std::shared_ptr<PendingRequest> m_pending;
+    std::deque<std::shared_ptr<PendingRequest>> m_cardQueue;
     bool m_stopping = false;
 
     std::thread m_workerThread;

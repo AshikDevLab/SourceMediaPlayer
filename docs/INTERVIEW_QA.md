@@ -424,3 +424,48 @@ A living engineering study guide grounded directly in the **SourceMediaPlayer** 
 - **Relevant Files & Concepts**:
   - [`src/media/SubtitleSearchService.hpp`](../src/media/SubtitleSearchService.hpp), [`src/media/SubtitleSearchService.cpp`](../src/media/SubtitleSearchService.cpp), [`qml/overlays/SubtitleSearchDialog.qml`](../qml/overlays/SubtitleSearchDialog.qml), [`tests/test_subtitle_search.cpp`](../tests/test_subtitle_search.cpp)
   - Concepts: Async `QNetworkAccessManager`, `QPointer` inflight cancellation, pure-parser unit testability.
+
+---
+
+## Phase 4 — Local Cinema Library Hub
+
+### 28. How does `LibraryStore` stay decoupled from FFmpeg while still enriching the SQLite library with durations and audio tags?
+
+- **Concise Answer (20–30s)**:
+  > `LibraryStore` lives inside `smp_library` and takes a `LibraryProbeFn` callback via dependency injection in its constructor. `main.cpp` injects `MediaInspector::inspect()`, while `test_library_store` injects a fast deterministic mock counter. That preserves strict layer isolation (`smp_library` never links `libavformat`), keeps scanning 100% non-blocking via `QtConcurrent::run`, and lets unit tests verify incremental scan behavior cleanly.
+
+- **Deep-Dive & Trade-offs**:
+  - **Incremental `(file_size, modified_at)` skip**: Before walking `QDirIterator::Subdirectories`, the worker snapshots existing timestamps from SQLite, skips untouched files with zero FFmpeg probes, and wraps all upserts and deleted-file prunes in a single `BEGIN TRANSACTION ... COMMIT`.
+  - **Queued rescans**: If the user adds a second folder while a scan is active, `m_rescanQueued` triggers an immediate follow-up pass once the current `QFutureWatcher` finishes.
+
+- **Relevant Files & Concepts**:
+  - [`src/library/LibraryStore.hpp`](../src/library/LibraryStore.hpp), [`src/library/LibraryStore.cpp`](../src/library/LibraryStore.cpp), [`tests/test_library_store.cpp`](../tests/test_library_store.cpp)
+  - Concepts: Dependency injection, SQLite WAL batch transactions, incremental mtime/size pruning.
+
+---
+
+### 29. Why did `ThumbnailProvider` need a separate FIFO card queue alongside seekbar hover request coalescing?
+
+- **Concise Answer (20–30s)**:
+  > Seekbar scrubbing needs *last-wins coalescing* so moving the mouse rapidly across a timeline cancels stale intermediate frames and decodes only the latest timestamp. By contrast, `LibraryView`'s responsive `GridView` requests 10–16 visible poster thumbnails at once—single-slot coalescing would drop every card except the last one. Adding a bounded FIFO `m_cardQueue` triggered by `image://thumbnails/card/...` while keeping `m_pending` higher priority serves both use cases cleanly from one worker thread.
+
+- **Deep-Dive & Trade-offs**:
+  - Prioritizing `m_pending` before `m_cardQueue` inside `workerLoop()` ensures seekbar hover responsiveness never degrades even while library cards warm in the background, and bumping LRU cache capacity to 160 keeps grid scrolling smooth.
+
+- **Relevant Files & Concepts**:
+  - [`src/media/ThumbnailProvider.hpp`](../src/media/ThumbnailProvider.hpp), [`src/media/ThumbnailProvider.cpp`](../src/media/ThumbnailProvider.cpp), [`qml/views/LibraryView.qml`](../qml/views/LibraryView.qml)
+  - Concepts: Dual-priority worker scheduling (LIFO/coalesced scrub vs. FIFO grid cards), LRU caching.
+
+---
+
+### 30. How does `LibraryParser` group real-world TV episode filenames across inconsistent naming schemes?
+
+- **Concise Answer (20–30s)**:
+  > `LibraryParser::parseFilePath()` applies a three-tier heuristic: explicit `SxxExx` and `NxNN` patterns first (like `Friends S04E14` or `Breaking.Bad.2x03`), followed by folder-assisted matching when a parent directory says `Season 2` or `s4` and the filename holds `E05`, and finally falling back to cleaned movie or audio classification. Stripping release metadata (`1080p`, `x265`, `[Tags]`) produces clean series names, season drill-downs, and technical format badges.
+
+- **Deep-Dive & Trade-offs**:
+  - Combining filename tokens with parent/grandparent folder inspection handles messy downloads alongside cleanly organized `Show/Season X/Episode Y` trees without requiring external TMDB API keys or network scraping.
+
+- **Relevant Files & Concepts**:
+  - [`src/library/LibraryParser.hpp`](../src/library/LibraryParser.hpp), [`src/library/LibraryParser.cpp`](../src/library/LibraryParser.cpp), [`tests/test_library_store.cpp`](../tests/test_library_store.cpp)
+  - Concepts: Regex token extraction, folder-assisted TV classification, format badge normalization.

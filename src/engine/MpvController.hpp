@@ -209,6 +209,7 @@ public:
     Q_INVOKABLE void resetSubtitleStudio();
 
     Q_INVOKABLE QString takeScreenshot();
+    [[nodiscard]] static QString sanitizeDisplayTitle(const QString &rawTitle, const QString &mediaPath);
     [[nodiscard]] Q_INVOKABLE QVariantMap queryPlaybackStats() const;
     [[nodiscard]] Q_INVOKABLE QString chapterTitleAt(double seconds) const;
     [[nodiscard]] Q_INVOKABLE QString formatSeconds(double seconds) const;
@@ -271,6 +272,7 @@ private:
     void refreshTrackList();
     void refreshChapterList();
     void refreshMetadata();
+    void refreshDisplayTitle();
     void applyAudioFilters();
     void applyVideoFilters();
     void setIntProp(const char *name, int value);
@@ -287,6 +289,7 @@ private:
     double m_volume = 100.0;
     bool m_muted = false;
     double m_speed = 1.0;
+    QString m_rawMediaTitle;
     QString m_mediaTitle;
     QString m_currentPath;
     bool m_idleActive = true;

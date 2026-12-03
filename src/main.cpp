@@ -6,9 +6,11 @@
 #include "engine/MpvController.hpp"
 #include "engine/VideoSurface.hpp"
 #include "library/HistoryStore.hpp"
+#include "library/LibraryStore.hpp"
 #include "library/PlaylistModel.hpp"
 #include "media/AlbumArtProvider.hpp"
 #include "media/ClipExporter.hpp"
+#include "media/MediaInspector.hpp"
 #include "media/SubtitleSearchService.hpp"
 #include "media/ThumbnailProvider.hpp"
 
@@ -143,6 +145,12 @@ int main(int argc, char *argv[])
         0,
         "HistoryStore",
         QStringLiteral("HistoryStore is owned by the application."));
+    qmlRegisterUncreatableType<smp::LibraryStore>(
+        "SourceMediaPlayer",
+        1,
+        0,
+        "LibraryStore",
+        QStringLiteral("LibraryStore is owned by the application."));
     qmlRegisterUncreatableType<smp::WindowController>(
         "SourceMediaPlayer",
         1,
@@ -181,6 +189,22 @@ int main(int argc, char *argv[])
     const QString dbPath =
         QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/history.db");
     smp::HistoryStore historyStore(dbPath);
+    const QString libraryDbPath =
+        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/library.db");
+    smp::LibraryStore libraryStore(libraryDbPath, [](const QString &filePath) {
+        const smp::MediaMetadata meta = smp::MediaInspector::inspect(filePath);
+        smp::LibraryProbeResult res;
+        res.valid = meta.valid;
+        res.durationSec = meta.durationSec;
+        res.title = meta.title;
+        res.artist = meta.artist;
+        res.album = meta.album;
+        res.codecTag = meta.audioCodec;
+        return res;
+    });
+    if (!libraryStore.watchFolders().isEmpty()) {
+        libraryStore.rescan();
+    }
     smp::WindowController windowController;
     smp::ClipExporter clipExporter;
     smp::SubtitleSearchService subtitleSearchService;
@@ -203,6 +227,7 @@ int main(int argc, char *argv[])
         {QStringLiteral("mpvController"), QVariant::fromValue(&mpvController)},
         {QStringLiteral("playlistModel"), QVariant::fromValue(&playlistModel)},
         {QStringLiteral("historyStore"), QVariant::fromValue(&historyStore)},
+        {QStringLiteral("libraryStore"), QVariant::fromValue(&libraryStore)},
         {QStringLiteral("windowController"), QVariant::fromValue(&windowController)},
         {QStringLiteral("clipExporter"), QVariant::fromValue(&clipExporter)},
         {QStringLiteral("settingsStore"), QVariant::fromValue(&settingsStore)},

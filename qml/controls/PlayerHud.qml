@@ -21,6 +21,9 @@ Item {
         && !hud.mpvController.currentPath.startsWith("rtsp")
         && !hud.mpvController.currentPath.startsWith("rtmp")
 
+    readonly property bool showSecondaryIcons: !hud.miniMode && hud.width >= 860
+    readonly property bool showVolumeSlider: !hud.miniMode && hud.width >= 740
+
     readonly property bool interacting: hudHoverHandler.hovered
         || seekSlider.pressed
         || volumeSlider.pressed
@@ -279,8 +282,9 @@ Item {
                 }
             }
 
-            // Clean 3-Zone Control Row (Left: Volume + Time | Center: Hero Transport | Right: Pro Icons)
+            // Pixel-centered 3-Zone Control Row (clamped to never overlap at narrow widths)
             Item {
+                id: controlRow
                 Layout.fillWidth: true
                 Layout.preferredHeight: 42
 
@@ -307,7 +311,7 @@ Item {
 
                     Slider {
                         id: volumeSlider
-                        visible: !hud.miniMode
+                        visible: hud.showVolumeSlider
                         Layout.preferredWidth: 78
                         focusPolicy: Qt.NoFocus
                         from: 0.0
@@ -352,7 +356,7 @@ Item {
                     }
 
                     Label {
-                        visible: !hud.miniMode && (volumeSlider.hovered || volumeSlider.pressed || hud.mpvController.volume > 100.0)
+                        visible: hud.showVolumeSlider && (volumeSlider.hovered || volumeSlider.pressed || hud.mpvController.volume > 100.0)
                         text: hud.mpvController.muted ? "Mute" : Math.round(hud.mpvController.volume) + "%"
                         color: hud.mpvController.volume > 100.0 && !hud.mpvController.muted ? Theme.boostWarning : Theme.textSecondary
                         font.pixelSize: 11
@@ -381,7 +385,10 @@ Item {
                 // Center Zone: Hero Transport Controls
                 RowLayout {
                     id: centerZone
-                    anchors.centerIn: parent
+                    readonly property real minX: leftZone.implicitWidth + Theme.spaceSm
+                    readonly property real maxX: Math.max(minX, controlRow.width - rightZone.implicitWidth - width - Theme.spaceSm)
+                    x: Math.max(minX, Math.min(maxX, (controlRow.width - width) / 2))
+                    anchors.verticalCenter: parent.verticalCenter
                     spacing: hud.miniMode ? Theme.spaceXs : Theme.spaceSm
 
                     IconButton {
@@ -622,7 +629,7 @@ Item {
 
                     // A-B Loop
                     IconButton {
-                        visible: !hud.miniMode
+                        visible: hud.showSecondaryIcons
                         iconName: "loop"
                         buttonSize: 32
                         iconSize: 17
@@ -637,7 +644,7 @@ Item {
 
                     // Contextual Lossless Clip Trimmer (appears when A-B loop is set on local files)
                     IconButton {
-                        visible: !hud.miniMode && hud.isLocalMedia && hud.mpvController.abLoopActive
+                        visible: hud.showSecondaryIcons && hud.isLocalMedia && hud.mpvController.abLoopActive
                         iconName: "scissors"
                         buttonSize: 32
                         iconSize: 17
@@ -649,7 +656,7 @@ Item {
 
                     // Bookmarks
                     IconButton {
-                        visible: !hud.miniMode
+                        visible: hud.showSecondaryIcons
                         iconName: "bookmark"
                         buttonSize: 32
                         iconSize: 17
@@ -738,7 +745,7 @@ Item {
 
                     // Live Stats HUD
                     IconButton {
-                        visible: !hud.miniMode
+                        visible: hud.showSecondaryIcons
                         iconName: "stats"
                         buttonSize: 32
                         iconSize: 17
@@ -845,6 +852,38 @@ Item {
                                     onClicked: {
                                         openPopup.close()
                                         hud.openOnlineSubtitlesRequested()
+                                    }
+                                }
+
+                                MenuOptionItem {
+                                    Layout.fillWidth: true
+                                    visible: !hud.showSecondaryIcons
+                                    enabled: hud.mpvController.hasMedia
+                                    text: "Cycle A–B Loop (R)"
+                                    onClicked: {
+                                        openPopup.close()
+                                        hud.abLoopCycleRequested()
+                                    }
+                                }
+
+                                MenuOptionItem {
+                                    Layout.fillWidth: true
+                                    visible: !hud.showSecondaryIcons
+                                    enabled: hud.mpvController.hasMedia
+                                    text: "Add Bookmark (B)"
+                                    onClicked: {
+                                        openPopup.close()
+                                        hud.addBookmarkRequested()
+                                    }
+                                }
+
+                                MenuOptionItem {
+                                    Layout.fillWidth: true
+                                    visible: !hud.showSecondaryIcons
+                                    text: "Live Stats HUD (Tab)"
+                                    onClicked: {
+                                        openPopup.close()
+                                        hud.toggleStatsRequested()
                                     }
                                 }
 

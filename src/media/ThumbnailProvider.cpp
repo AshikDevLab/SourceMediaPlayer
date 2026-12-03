@@ -12,7 +12,8 @@ namespace smp {
 
 namespace {
 
-constexpr int kThumbnailCacheCapacity = 80;
+constexpr int kThumbnailCacheCapacity = 160;
+constexpr std::size_t kMaxCardQueueSize = 64;
 
 struct ResponseState {
     std::mutex mutex;
@@ -72,13 +73,20 @@ struct ParsedRequest {
     QString cacheKey;
     QString filePath;
     double seconds = 0.0;
+    bool isCard = false;
     bool valid = false;
 };
 
 ParsedRequest parseThumbnailId(const QString &id)
 {
     ParsedRequest out;
-    const QUrl url(QStringLiteral("thumb://local/") + id);
+    QString raw = id;
+    if (raw.startsWith(QLatin1String("card/"))) {
+        out.isCard = true;
+        raw.remove(0, 5);
+    }
+
+    const QUrl url(QStringLiteral("thumb://local/") + raw);
     const QUrlQuery query(url);
 
     QString secStr = url.path();
@@ -95,7 +103,9 @@ ParsedRequest parseThumbnailId(const QString &id)
 
     out.seconds = std::max(0.0, seconds);
     out.filePath = path;
-    out.cacheKey = path + QLatin1Char('#') + QString::number(out.seconds, 'f', 1);
+    out.cacheKey = out.isCard
+        ? (QStringLiteral("card#") + path)
+        : (path + QLatin1Char('#') + QString::number(out.seconds, 'f', 1));
     out.valid = true;
     return out;
 }
@@ -119,13 +129,20 @@ ThumbnailProvider::ThumbnailProvider()
 ThumbnailProvider::~ThumbnailProvider()
 {
     std::shared_ptr<PendingRequest> leftover;
+    std::deque<std::shared_ptr<PendingRequest>> cardLeftovers;
     {
         std::lock_guard lock(m_queueMutex);
         m_stopping = true;
         leftover = std::exchange(m_pending, nullptr);
+        cardLeftovers = std::move(m_cardQueue);
     }
     if (leftover && leftover->state) {
         completeResponse(leftover->state, {});
+    }
+    for (const auto &item : cardLeftovers) {
+        if (item && item->state) {
+            completeResponse(item->state, {});
+        }
     }
     m_queueCv.notify_all();
 
@@ -173,7 +190,15 @@ QQuickImageResponse *ThumbnailProvider::requestImageResponse(
             completeResponse(state, {});
             return response;
         }
-        superseded = std::exchange(m_pending, std::move(req));
+        if (parsed.isCard) {
+            if (m_cardQueue.size() >= kMaxCardQueueSize) {
+                superseded = std::move(m_cardQueue.front());
+                m_cardQueue.pop_front();
+            }
+            m_cardQueue.push_back(std::move(req));
+        } else {
+            superseded = std::exchange(m_pending, std::move(req));
+        }
     }
 
     if (superseded && superseded->state) {
@@ -193,13 +218,18 @@ void ThumbnailProvider::workerLoop()
         {
             std::unique_lock lock(m_queueMutex);
             m_queueCv.wait(lock, [this]() {
-                return m_stopping || m_pending != nullptr;
+                return m_stopping || m_pending != nullptr || !m_cardQueue.empty();
             });
 
             if (m_stopping) {
                 break;
             }
-            req = std::exchange(m_pending, nullptr);
+            if (m_pending != nullptr) {
+                req = std::exchange(m_pending, nullptr);
+            } else if (!m_cardQueue.empty()) {
+                req = std::move(m_cardQueue.front());
+                m_cardQueue.pop_front();
+            }
         }
 
         if (!req || !req->state) {

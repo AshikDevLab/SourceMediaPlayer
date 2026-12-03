@@ -12,9 +12,11 @@ Item {
     required property bool miniMode
     required property bool isFullscreen
     required property bool isMaximized
+    required property bool libraryOpen
 
     readonly property bool interacting: barHover.hovered
 
+    signal toggleLibrary()
     signal toggleAlwaysOnTop()
     signal toggleMiniMode()
     signal toggleMaximize()
@@ -81,7 +83,7 @@ Item {
                 color: Theme.textPrimary
                 font.pixelSize: 13
                 font.weight: Font.Medium
-                elide: Text.ElideMiddle
+                elide: Text.ElideRight
             }
         }
     }
@@ -93,6 +95,16 @@ Item {
         anchors.rightMargin: Theme.spaceMd
         anchors.topMargin: 8
         spacing: 2
+
+        IconButton {
+            visible: !bar.miniMode
+            iconName: "library"
+            buttonSize: 30
+            iconSize: 16
+            active: bar.libraryOpen
+            toolTipText: bar.libraryOpen ? "Back to Player (H)" : "Cinema Library Hub (H)"
+            onClicked: bar.toggleLibrary()
+        }
 
         IconButton {
             iconName: "pin"

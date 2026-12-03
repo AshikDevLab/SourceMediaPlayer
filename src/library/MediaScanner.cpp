@@ -29,6 +29,18 @@ const QSet<QString> &mediaExtensions()
     return exts;
 }
 
+const QSet<QString> &audioExtensions()
+{
+    static const QSet<QString> exts{
+        QStringLiteral("mp3"),  QStringLiteral("flac"), QStringLiteral("wav"),
+        QStringLiteral("ogg"),  QStringLiteral("opus"), QStringLiteral("m4a"),
+        QStringLiteral("aac"),  QStringLiteral("wma"),  QStringLiteral("alac"),
+        QStringLiteral("aiff"), QStringLiteral("ape"),  QStringLiteral("wv"),
+        QStringLiteral("dsf")
+    };
+    return exts;
+}
+
 const QSet<QString> &subtitleExtensions()
 {
     static const QSet<QString> exts{
@@ -55,6 +67,12 @@ bool isMediaFile(const QString &path)
 {
     const QString ext = QFileInfo(path).suffix().toLower();
     return mediaExtensions().contains(ext);
+}
+
+bool isAudioFile(const QString &path)
+{
+    const QString ext = QFileInfo(path).suffix().toLower();
+    return audioExtensions().contains(ext);
 }
 
 bool isSubtitleFile(const QString &path)

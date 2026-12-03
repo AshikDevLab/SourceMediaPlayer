@@ -174,6 +174,37 @@ void setMpvOption(mpv_handle *handle, const char *name, const char *value)
     }
 }
 
+bool looksLikeSpamOrRawPath(const QString &title)
+{
+    const QString t = title.trimmed();
+    if (t.isEmpty()) {
+        return true;
+    }
+    return t.contains(QStringLiteral("\\\\"))
+        || t.contains(QRegularExpression(QStringLiteral("^[A-Za-z]:\\\\")))
+        || t.contains(QStringLiteral("**"))
+        || t.contains(QLatin1Char('|'))
+        || t.contains(QRegularExpression(
+               QStringLiteral("(visit\\s*&\\s*support|encoder\\s*output|\\.[a-z0-9]{2,4}\\b|\\b(1080p|720p|2160p|480p|4k|uhd|x264|x265|h264|h265|hevc|avc|10bit|dual-audio|bluray|remux|web-dl|webrip)\\b)"),
+               QRegularExpression::CaseInsensitiveOption));
+}
+
+QString cleanTitleFragment(QString text)
+{
+    text.remove(QRegularExpression(QStringLiteral("\\[[^\\]]*\\]")));
+    text.remove(QRegularExpression(QStringLiteral("\\([^\\)]*\\)")));
+    text.replace(QLatin1Char('.'), QLatin1Char(' '));
+    text.replace(QLatin1Char('_'), QLatin1Char(' '));
+    text.remove(QRegularExpression(
+        QStringLiteral("\\b(2160p|1080p|720p|480p|4k|uhd|hdr10|hdr|dv|x264|x265|h264|h265|hevc|avc|av1|vp9|10bit|8bit|bd|bluray|bdrip|brrip|webrip|web-dl|webdl|hdrip|dvdrip|remux|dual-audio|aac|dts|ac3|eac3|dd\\s*5\\s*1|ddp5\\s*1|truehd|atmos|flac|proper|repack|ger-eng)\\b"),
+        QRegularExpression::CaseInsensitiveOption));
+    // Strip trailing release group suffix like "-KST" or "-YIFY"
+    text.remove(QRegularExpression(QStringLiteral("-[A-Za-z0-9]{2,12}$")));
+    text.replace(QRegularExpression(QStringLiteral("^[-\\s•|]+|[-\\s•|]+$")), QString{});
+    text.replace(QRegularExpression(QStringLiteral("\\s+")), QStringLiteral(" "));
+    return text.trimmed();
+}
+
 QString collectUserMpvScripts()
 {
     const QString configBase = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
@@ -1217,6 +1248,77 @@ QString MpvController::takeScreenshot()
     return destPath;
 }
 
+QString MpvController::sanitizeDisplayTitle(const QString &rawTitle, const QString &mediaPath)
+{
+    const QString trimmed = rawTitle.trimmed();
+    if (!looksLikeSpamOrRawPath(trimmed)) {
+        return trimmed;
+    }
+
+    QString source = (!mediaPath.trimmed().isEmpty() && !mediaPath.contains(QStringLiteral("://")))
+        ? mediaPath.trimmed()
+        : trimmed;
+    if (source.isEmpty()) {
+        return {};
+    }
+
+    // Handle both POSIX '/' and Windows UNC '\' separators cleanly.
+    const qsizetype slashPos = std::max(source.lastIndexOf(QLatin1Char('/')), source.lastIndexOf(QLatin1Char('\\')));
+    QString leaf = (slashPos >= 0) ? source.mid(slashPos + 1) : source;
+    leaf.remove(QRegularExpression(
+        QStringLiteral("\\.(mkv|mp4|avi|webm|mov|m4v|ts|flv|wmv|mp3|flac|wav|ogg|opus|m4a|aac)$"),
+        QRegularExpression::CaseInsensitiveOption));
+
+    // Drop website/release prefixes separated by '|'.
+    if (leaf.contains(QLatin1Char('|'))) {
+        const QString afterPipe = leaf.section(QLatin1Char('|'), -1).trimmed();
+        if (!afterPipe.isEmpty()) {
+            leaf = afterPipe;
+        }
+    }
+
+    static const QRegularExpression kSxxExxRe(
+        QStringLiteral("^(.*?)[\\s._-]*S(\\d{1,2})\\s*E(\\d{1,3})(.*)$"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression kAltNxNNRe(
+        QStringLiteral("^(.*?)[\\s._-]+(\\d{1,2})x(\\d{2,3})(.*)$"),
+        QRegularExpression::CaseInsensitiveOption);
+
+    QRegularExpressionMatch epMatch = kSxxExxRe.match(leaf);
+    if (!epMatch.hasMatch()) {
+        epMatch = kAltNxNNRe.match(leaf);
+    }
+
+    if (epMatch.hasMatch()) {
+        const int season = epMatch.captured(2).toInt();
+        const int episode = epMatch.captured(3).toInt();
+        const QString epCode = QStringLiteral("S%1E%2")
+                                   .arg(season, 2, 10, QLatin1Char('0'))
+                                   .arg(episode, 2, 10, QLatin1Char('0'));
+        const QString series = cleanTitleFragment(epMatch.captured(1));
+        const QString epTitle = cleanTitleFragment(epMatch.captured(4));
+
+        if (!series.isEmpty()) {
+            return epTitle.isEmpty()
+                ? QStringLiteral("%1 • %2").arg(series, epCode)
+                : QStringLiteral("%1 • %2 %3").arg(series, epCode, epTitle);
+        }
+        return epTitle.isEmpty() ? epCode : QStringLiteral("%1 %2").arg(epCode, epTitle);
+    }
+
+    const QString cleaned = cleanTitleFragment(leaf);
+    return cleaned.isEmpty() ? trimmed : cleaned;
+}
+
+void MpvController::refreshDisplayTitle()
+{
+    const QString nextTitle = sanitizeDisplayTitle(m_rawMediaTitle, m_currentPath);
+    if (m_mediaTitle != nextTitle) {
+        m_mediaTitle = nextTitle;
+        emit mediaTitleChanged();
+    }
+}
+
 QVariantMap MpvController::queryPlaybackStats() const
 {
     QVariantMap stats;
@@ -1298,6 +1400,7 @@ void MpvController::processEvents()
             refreshTrackList();
             refreshChapterList();
             refreshMetadata();
+            refreshDisplayTitle();
             emit fileLoaded();
             break;
         case MPV_EVENT_COMMAND_REPLY:
@@ -1378,12 +1481,14 @@ void MpvController::handlePropertyChange(const mpv_event_property *prop, std::ui
         } else if (propId == ObservedProp::Duration && m_duration != 0.0) {
             m_duration = 0.0;
             emit durationChanged();
-        } else if (propId == ObservedProp::MediaTitle && !m_mediaTitle.isEmpty()) {
-            m_mediaTitle.clear();
-            emit mediaTitleChanged();
+        } else if (propId == ObservedProp::MediaTitle && (!m_rawMediaTitle.isEmpty() || !m_mediaTitle.isEmpty())) {
+            m_rawMediaTitle.clear();
+            refreshDisplayTitle();
         } else if (propId == ObservedProp::Path && !m_currentPath.isEmpty()) {
             m_currentPath.clear();
+            m_rawMediaTitle.clear();
             emit currentPathChanged();
+            refreshDisplayTitle();
             updateHasMedia();
         }
         return;
@@ -1440,11 +1545,8 @@ void MpvController::handlePropertyChange(const mpv_event_property *prop, std::ui
     }
     case ObservedProp::MediaTitle: {
         const char *str = *static_cast<const char *const *>(prop->data);
-        const QString title = str != nullptr ? QString::fromUtf8(str) : QString{};
-        if (m_mediaTitle != title) {
-            m_mediaTitle = title;
-            emit mediaTitleChanged();
-        }
+        m_rawMediaTitle = str != nullptr ? QString::fromUtf8(str) : QString{};
+        refreshDisplayTitle();
         break;
     }
     case ObservedProp::Path: {
@@ -1453,6 +1555,7 @@ void MpvController::handlePropertyChange(const mpv_event_property *prop, std::ui
         if (m_currentPath != path) {
             m_currentPath = path;
             emit currentPathChanged();
+            refreshDisplayTitle();
             updateHasMedia();
         }
         break;
@@ -1751,6 +1854,8 @@ void MpvController::updateHasMedia()
             m_abLoopA = -1.0;
             m_abLoopB = -1.0;
             m_pendingScreenshotPath.clear();
+            m_rawMediaTitle.clear();
+            refreshDisplayTitle();
 
             const bool hadAudioOnly = m_isAudioOnly;
             const bool hadMeta = !m_artist.isEmpty() || !m_album.isEmpty() || !m_audioSpecSummary.isEmpty();
