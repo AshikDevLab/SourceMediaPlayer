@@ -16,11 +16,15 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS
     Core
     Concurrent
     Gui
+    Network
     Quick
     QuickControls2
     OpenGL
     Test
 )
+if(UNIX AND NOT APPLE)
+    find_package(Qt6 6.5 QUIET COMPONENTS DBus)
+endif()
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(MPV REQUIRED IMPORTED_TARGET mpv)
 pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET
@@ -118,10 +122,43 @@ target_link_libraries(smp_media PUBLIC
 
 smp_enable_strict_warnings(smp_media)
 
-qt_add_executable(sourcemediaplayer
-    src/main.cpp
+add_library(smp_app STATIC
+    src/app/MprisController.hpp
+    src/app/MprisController.cpp
+    src/app/SettingsStore.hpp
+    src/app/SettingsStore.cpp
+    src/app/SingleInstanceGuard.hpp
+    src/app/SingleInstanceGuard.cpp
     src/app/WindowController.hpp
     src/app/WindowController.cpp
+)
+
+target_include_directories(smp_app PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+target_link_libraries(smp_app PUBLIC
+    smp_engine
+    smp_library
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Network
+)
+
+if(UNIX AND NOT APPLE AND TARGET Qt6::DBus)
+    target_compile_definitions(smp_app PUBLIC SMP_HAS_DBUS=1)
+    target_link_libraries(smp_app PUBLIC Qt6::DBus)
+endif()
+
+if(X11_FOUND)
+    target_compile_definitions(smp_app PUBLIC SMP_HAS_X11=1)
+    target_link_libraries(smp_app PRIVATE PkgConfig::X11)
+endif()
+
+smp_enable_strict_warnings(smp_app)
+
+qt_add_executable(sourcemediaplayer
+    src/main.cpp
 )
 
 set_source_files_properties(qml/Theme.qml PROPERTIES
@@ -156,6 +193,8 @@ foreach(icon_name IN LISTS SMP_ICON_NAMES)
     list(APPEND SMP_ICON_FILES ${icon_path})
 endforeach()
 
+set_source_files_properties(resources/desktop/org.aisdevlab.SourceMediaPlayer.svg PROPERTIES
+    QT_RESOURCE_ALIAS icons/app-icon.svg)
 set_source_files_properties(resources/shaders/cinema_sharpen.glsl PROPERTIES
     QT_RESOURCE_ALIAS shaders/cinema_sharpen.glsl)
 set_source_files_properties(resources/shaders/vivid_detail.glsl PROPERTIES
@@ -179,6 +218,7 @@ qt_add_qml_module(sourcemediaplayer
         qml/overlays/ClipExportDialog.qml
     RESOURCES
         ${SMP_ICON_FILES}
+        resources/desktop/org.aisdevlab.SourceMediaPlayer.svg
         resources/shaders/cinema_sharpen.glsl
         resources/shaders/vivid_detail.glsl
 )
@@ -192,16 +232,12 @@ target_compile_definitions(sourcemediaplayer PRIVATE
 )
 
 target_link_libraries(sourcemediaplayer PRIVATE
+    smp_app
     smp_engine
     smp_library
     smp_media
     Qt6::QuickControls2
 )
-
-if(X11_FOUND)
-    target_compile_definitions(sourcemediaplayer PRIVATE SMP_HAS_X11=1)
-    target_link_libraries(sourcemediaplayer PRIVATE PkgConfig::X11)
-endif()
 
 smp_enable_strict_warnings(sourcemediaplayer)
 
@@ -279,3 +315,56 @@ target_link_libraries(test_clip_exporter PRIVATE
 )
 smp_enable_strict_warnings(test_clip_exporter)
 add_test(NAME test_clip_exporter COMMAND test_clip_exporter)
+
+add_executable(test_app_services
+    tests/test_app_services.cpp
+)
+target_link_libraries(test_app_services PRIVATE
+    smp_app
+    smp_engine
+    smp_library
+    Qt6::Test
+)
+smp_enable_strict_warnings(test_app_services)
+add_test(NAME test_app_services COMMAND test_app_services)
+set_tests_properties(test_app_services PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+)
+
+include(GNUInstallDirs)
+
+install(TARGETS sourcemediaplayer
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    BUNDLE DESTINATION .
+)
+
+if(UNIX AND NOT APPLE)
+    install(FILES resources/desktop/org.aisdevlab.SourceMediaPlayer.desktop
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/applications
+    )
+    install(FILES resources/desktop/org.aisdevlab.SourceMediaPlayer.svg
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
+    )
+    install(FILES resources/desktop/org.aisdevlab.SourceMediaPlayer.metainfo.xml
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo
+    )
+endif()
+
+set(CPACK_PACKAGE_NAME "sourcemediaplayer")
+set(CPACK_PACKAGE_VENDOR "AisDevLab")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Flagship cross-platform GPU video and audiophile music player")
+set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
+set(CPACK_PACKAGE_CONTACT "contact@aisdevlab.org")
+set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
+set(CPACK_DEBIAN_PACKAGE_SECTION "video")
+set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+
+if(WIN32)
+    set(CPACK_GENERATOR "NSIS;ZIP")
+elseif(APPLE)
+    set(CPACK_GENERATOR "DragNDrop;ZIP")
+else()
+    set(CPACK_GENERATOR "DEB;TGZ")
+endif()
+
+include(CPack)

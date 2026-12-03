@@ -1,0 +1,233 @@
+#include "app/SettingsStore.hpp"
+
+#include "engine/MpvController.hpp"
+#include "library/PlaylistModel.hpp"
+
+#include <QDir>
+#include <QFileInfo>
+#include <QSettings>
+#include <QStandardPaths>
+#include <QStringList>
+#include <QVariantList>
+
+#include <algorithm>
+#include <cmath>
+
+namespace smp {
+
+namespace {
+
+QString defaultSettingsPath()
+{
+    QString base = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+    if (base.isEmpty()) {
+        base = QDir::homePath() + QStringLiteral("/.config/SourceMediaPlayer");
+    }
+    return QDir(base).filePath(QStringLiteral("settings.ini"));
+}
+
+QString normalizeEqPreset(const QString &preset)
+{
+    const QString cleaned = preset.trimmed().toLower();
+    if (cleaned == QLatin1String("cinema")
+        || cleaned == QLatin1String("vocal")
+        || cleaned == QLatin1String("night")
+        || cleaned == QLatin1String("bass")
+        || cleaned == QLatin1String("custom")) {
+        return cleaned;
+    }
+    return QStringLiteral("flat");
+}
+
+QString normalizeReplayGain(const QString &mode)
+{
+    const QString cleaned = mode.trimmed().toLower();
+    if (cleaned == QLatin1String("track") || cleaned == QLatin1String("album")) {
+        return cleaned;
+    }
+    return QStringLiteral("no");
+}
+
+QString normalizeShaderPreset(const QString &preset)
+{
+    const QString cleaned = preset.trimmed().toLower();
+    if (cleaned == QLatin1String("cinema_sharpen") || cleaned == QLatin1String("vivid_detail")) {
+        return cleaned;
+    }
+    return QStringLiteral("none");
+}
+
+double clampFinite(double val, double lo, double hi, double fallback)
+{
+    return std::isfinite(val) ? std::clamp(val, lo, hi) : fallback;
+}
+
+} // namespace
+
+SettingsStore::SettingsStore(const QString &iniPath, QObject *parent)
+    : QObject(parent)
+    , m_filePath(iniPath.trimmed().isEmpty() ? defaultSettingsPath() : iniPath.trimmed())
+{
+    load();
+}
+
+void SettingsStore::load()
+{
+    QSettings settings(m_filePath, QSettings::IniFormat);
+
+    bool ok = false;
+    const double rawVol = settings.value(QStringLiteral("playback/volume"), 100.0).toDouble(&ok);
+    m_volume = ok ? clampFinite(rawVol, 0.0, 200.0, 100.0) : 100.0;
+    m_muted = settings.value(QStringLiteral("playback/muted"), false).toBool();
+
+    const double rawSpeed = settings.value(QStringLiteral("playback/speed"), 1.0).toDouble(&ok);
+    m_speed = ok ? clampFinite(rawSpeed, 0.25, 4.0, 1.0) : 1.0;
+
+    m_repeatMode = std::clamp(settings.value(QStringLiteral("playback/repeatMode"), 0).toInt(), 0, 2);
+    m_shuffle = settings.value(QStringLiteral("playback/shuffle"), false).toBool();
+
+    m_eqPreset = normalizeEqPreset(
+        settings.value(QStringLiteral("studio/eqPreset"), QStringLiteral("flat")).toString());
+    m_eqBands.fill(0.0);
+    const QStringList bandParts = settings.value(QStringLiteral("studio/eqBands")).toString()
+                                      .split(QLatin1Char(','), Qt::SkipEmptyParts);
+    if (bandParts.size() == FilterBuilder::kEqBandCount) {
+        for (int i = 0; i < FilterBuilder::kEqBandCount; ++i) {
+            bool bandOk = false;
+            const double gain = bandParts.at(i).trimmed().toDouble(&bandOk);
+            m_eqBands[static_cast<std::size_t>(i)] =
+                bandOk ? clampFinite(gain, -12.0, 12.0, 0.0) : 0.0;
+        }
+    }
+
+    m_loudnessNorm = settings.value(QStringLiteral("studio/loudnessNorm"), false).toBool();
+    m_replayGainMode = normalizeReplayGain(
+        settings.value(QStringLiteral("studio/replayGainMode"), QStringLiteral("no")).toString());
+    m_shaderPreset = normalizeShaderPreset(
+        settings.value(QStringLiteral("studio/shaderPreset"), QStringLiteral("none")).toString());
+    m_deband = settings.value(QStringLiteral("studio/deband"), false).toBool();
+
+    const double rawSubScale = settings.value(QStringLiteral("studio/subScale"), 1.0).toDouble(&ok);
+    m_subScale = ok ? clampFinite(rawSubScale, 0.4, 2.5, 1.0) : 1.0;
+    m_subPos = std::clamp(settings.value(QStringLiteral("studio/subPos"), 100).toInt(), 0, 100);
+
+    m_windowWidth = std::clamp(settings.value(QStringLiteral("window/width"), 1280).toInt(), 640, 7680);
+    m_windowHeight = std::clamp(settings.value(QStringLiteral("window/height"), 720).toInt(), 360, 4320);
+}
+
+void SettingsStore::save()
+{
+    QDir().mkpath(QFileInfo(m_filePath).absolutePath());
+    QSettings settings(m_filePath, QSettings::IniFormat);
+
+    settings.setValue(QStringLiteral("playback/volume"), m_volume);
+    settings.setValue(QStringLiteral("playback/muted"), m_muted);
+    settings.setValue(QStringLiteral("playback/speed"), m_speed);
+    settings.setValue(QStringLiteral("playback/repeatMode"), m_repeatMode);
+    settings.setValue(QStringLiteral("playback/shuffle"), m_shuffle);
+
+    settings.setValue(QStringLiteral("studio/eqPreset"), m_eqPreset);
+    QStringList bandStrings;
+    bandStrings.reserve(FilterBuilder::kEqBandCount);
+    for (double val : m_eqBands) {
+        bandStrings.append(QString::number(val, 'f', 1));
+    }
+    settings.setValue(QStringLiteral("studio/eqBands"), bandStrings.join(QLatin1Char(',')));
+    settings.setValue(QStringLiteral("studio/loudnessNorm"), m_loudnessNorm);
+    settings.setValue(QStringLiteral("studio/replayGainMode"), m_replayGainMode);
+    settings.setValue(QStringLiteral("studio/shaderPreset"), m_shaderPreset);
+    settings.setValue(QStringLiteral("studio/deband"), m_deband);
+    settings.setValue(QStringLiteral("studio/subScale"), m_subScale);
+    settings.setValue(QStringLiteral("studio/subPos"), m_subPos);
+
+    settings.setValue(QStringLiteral("window/width"), m_windowWidth);
+    settings.setValue(QStringLiteral("window/height"), m_windowHeight);
+    settings.sync();
+}
+
+void SettingsStore::applyTo(MpvController &mpv, PlaylistModel &playlist) const
+{
+    mpv.setVolume(m_volume);
+    mpv.setMuted(m_muted);
+    mpv.setSpeed(m_speed);
+
+    if (m_eqPreset == QLatin1String("custom")) {
+        for (int i = 0; i < FilterBuilder::kEqBandCount; ++i) {
+            mpv.setEqBand(i, m_eqBands[static_cast<std::size_t>(i)]);
+        }
+    } else if (m_eqPreset != QLatin1String("flat")) {
+        mpv.applyEqPreset(m_eqPreset);
+    }
+
+    mpv.setLoudnessNorm(m_loudnessNorm);
+    mpv.setReplayGainMode(m_replayGainMode);
+    mpv.setShaderPreset(m_shaderPreset);
+    mpv.setDeband(m_deband);
+    mpv.setSubScale(m_subScale);
+    mpv.setSubPos(m_subPos);
+
+    playlist.setRepeatMode(static_cast<PlaylistModel::RepeatMode>(m_repeatMode));
+    playlist.setShuffle(m_shuffle);
+}
+
+void SettingsStore::bindTo(MpvController &mpv, PlaylistModel &playlist)
+{
+    connect(&mpv, &MpvController::volumeChanged, this, [this, &mpv]() {
+        m_volume = mpv.volume();
+        save();
+    });
+    connect(&mpv, &MpvController::mutedChanged, this, [this, &mpv]() {
+        m_muted = mpv.muted();
+        save();
+    });
+    connect(&mpv, &MpvController::speedChanged, this, [this, &mpv]() {
+        m_speed = mpv.speed();
+        save();
+    });
+    connect(&mpv, &MpvController::videoStudioChanged, this, [this, &mpv]() {
+        m_shaderPreset = mpv.shaderPreset();
+        m_deband = mpv.deband();
+        save();
+    });
+    connect(&mpv, &MpvController::audioStudioChanged, this, [this, &mpv]() {
+        m_eqPreset = mpv.eqPreset();
+        const QVariantList bands = mpv.eqBands();
+        if (bands.size() == FilterBuilder::kEqBandCount) {
+            for (int i = 0; i < FilterBuilder::kEqBandCount; ++i) {
+                m_eqBands[static_cast<std::size_t>(i)] = bands.at(i).toDouble();
+            }
+        }
+        m_loudnessNorm = mpv.loudnessNorm();
+        m_replayGainMode = mpv.replayGainMode();
+        save();
+    });
+    connect(&mpv, &MpvController::subtitleStudioChanged, this, [this, &mpv]() {
+        m_subScale = mpv.subScale();
+        m_subPos = mpv.subPos();
+        save();
+    });
+    connect(&playlist, &PlaylistModel::repeatModeChanged, this, [this, &playlist]() {
+        m_repeatMode = static_cast<int>(playlist.repeatMode());
+        save();
+    });
+    connect(&playlist, &PlaylistModel::shuffleChanged, this, [this, &playlist]() {
+        m_shuffle = playlist.shuffle();
+        save();
+    });
+}
+
+void SettingsStore::saveWindowSize(int width, int height)
+{
+    const int clampedW = std::clamp(width, 640, 7680);
+    const int clampedH = std::clamp(height, 360, 4320);
+    if (m_windowWidth == clampedW && m_windowHeight == clampedH) {
+        return;
+    }
+
+    m_windowWidth = clampedW;
+    m_windowHeight = clampedH;
+    save();
+    emit windowGeometryChanged();
+}
+
+} // namespace smp

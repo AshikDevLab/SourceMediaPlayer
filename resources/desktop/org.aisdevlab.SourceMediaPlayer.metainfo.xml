@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.aisdevlab.SourceMediaPlayer</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>SourceMediaPlayer</name>
+  <summary>Flagship GPU-accelerated video and audiophile music player</summary>
+  <developer id="org.aisdevlab">
+    <name>AisDevLab</name>
+  </developer>
+  <description>
+    <p>
+      SourceMediaPlayer combines libmpv OpenGL video playback, FFmpeg-powered
+      seekbar thumbnail previews and lossless clip trimming, Pro Studio controls
+      (10-band equalizer, color grading, GLSL shaders, dual subtitles), and an
+      Adaptive Cinema Glass interface across video and audiophile music modes.
+    </p>
+  </description>
+  <launchable type="desktop-id">org.aisdevlab.SourceMediaPlayer.desktop</launchable>
+  <url type="homepage">https://aisdevlab.org</url>
+  <provides>
+    <binary>sourcemediaplayer</binary>
+  </provides>
+  <releases>
+    <release version="0.1.0" date="2026-12-03"/>
+  </releases>
+</component>

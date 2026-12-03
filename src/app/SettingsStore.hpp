@@ -1,0 +1,83 @@
+#pragma once
+
+#include "engine/FilterBuilder.hpp"
+
+#include <QObject>
+#include <QString>
+
+#include <array>
+
+namespace smp {
+
+class MpvController;
+class PlaylistModel;
+
+/**
+ * INI-backed application settings store persisted under AppConfigLocation
+ * (or an explicit path in unit tests). All persisted values are bounds-clamped
+ * on read and write.
+ */
+class SettingsStore : public QObject {
+    Q_OBJECT
+
+    Q_PROPERTY(int windowWidth READ windowWidth NOTIFY windowGeometryChanged)
+    Q_PROPERTY(int windowHeight READ windowHeight NOTIFY windowGeometryChanged)
+
+public:
+    explicit SettingsStore(const QString &iniPath = {}, QObject *parent = nullptr);
+    ~SettingsStore() override = default;
+
+    SettingsStore(const SettingsStore &) = delete;
+    SettingsStore &operator=(const SettingsStore &) = delete;
+
+    [[nodiscard]] QString filePath() const { return m_filePath; }
+    [[nodiscard]] double volume() const noexcept { return m_volume; }
+    [[nodiscard]] bool muted() const noexcept { return m_muted; }
+    [[nodiscard]] double speed() const noexcept { return m_speed; }
+    [[nodiscard]] int repeatMode() const noexcept { return m_repeatMode; }
+    [[nodiscard]] bool shuffle() const noexcept { return m_shuffle; }
+    [[nodiscard]] QString eqPreset() const { return m_eqPreset; }
+    [[nodiscard]] std::array<double, FilterBuilder::kEqBandCount> eqBands() const noexcept { return m_eqBands; }
+    [[nodiscard]] bool loudnessNorm() const noexcept { return m_loudnessNorm; }
+    [[nodiscard]] QString replayGainMode() const { return m_replayGainMode; }
+    [[nodiscard]] QString shaderPreset() const { return m_shaderPreset; }
+    [[nodiscard]] bool deband() const noexcept { return m_deband; }
+    [[nodiscard]] double subScale() const noexcept { return m_subScale; }
+    [[nodiscard]] int subPos() const noexcept { return m_subPos; }
+    [[nodiscard]] int windowWidth() const noexcept { return m_windowWidth; }
+    [[nodiscard]] int windowHeight() const noexcept { return m_windowHeight; }
+
+    void applyTo(MpvController &mpv, PlaylistModel &playlist) const;
+    void bindTo(MpvController &mpv, PlaylistModel &playlist);
+
+    Q_INVOKABLE void saveWindowSize(int width, int height);
+
+signals:
+    void windowGeometryChanged();
+
+private:
+    void load();
+    void save();
+
+    QString m_filePath;
+
+    double m_volume = 100.0;
+    bool m_muted = false;
+    double m_speed = 1.0;
+    int m_repeatMode = 0;
+    bool m_shuffle = false;
+
+    QString m_eqPreset = QStringLiteral("flat");
+    std::array<double, FilterBuilder::kEqBandCount> m_eqBands{};
+    bool m_loudnessNorm = false;
+    QString m_replayGainMode = QStringLiteral("no");
+    QString m_shaderPreset = QStringLiteral("none");
+    bool m_deband = false;
+    double m_subScale = 1.0;
+    int m_subPos = 100;
+
+    int m_windowWidth = 1280;
+    int m_windowHeight = 720;
+};
+
+} // namespace smp

@@ -1,3 +1,6 @@
+#include "app/MprisController.hpp"
+#include "app/SettingsStore.hpp"
+#include "app/SingleInstanceGuard.hpp"
 #include "app/WindowController.hpp"
 #include "engine/MpvController.hpp"
 #include "engine/VideoSurface.hpp"
@@ -11,6 +14,7 @@
 #include <QCommandLineParser>
 #include <QCoreApplication>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
@@ -22,6 +26,35 @@
 
 #include <clocale>
 #include <cstring>
+#include <memory>
+
+namespace {
+
+void openPositionalMedia(smp::PlaylistModel &playlistModel, const QStringList &args)
+{
+    if (args.size() == 1) {
+        playlistModel.openFromPath(args.first());
+    } else if (args.size() > 1) {
+        playlistModel.openMultiple(args);
+    }
+}
+
+void raiseMainWindow(const QQmlApplicationEngine &engine)
+{
+    if (engine.rootObjects().isEmpty()) {
+        return;
+    }
+    if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first())) {
+        if (window->windowState() & Qt::WindowMinimized) {
+            window->showNormal();
+        }
+        window->show();
+        window->raise();
+        window->requestActivate();
+    }
+}
+
+} // namespace
 
 int main(int argc, char *argv[])
 {
@@ -54,6 +87,7 @@ int main(int argc, char *argv[])
     QCoreApplication::setOrganizationDomain(QStringLiteral(SMP_ORG_DOMAIN));
     QCoreApplication::setApplicationVersion(QStringLiteral(SMP_APP_VERSION));
     QGuiApplication::setDesktopFileName(QStringLiteral(SMP_APP_ID));
+    app.setWindowIcon(QIcon(QStringLiteral(":/qt/qml/SourceMediaPlayer/icons/app-icon.svg")));
 
     QCommandLineParser parser;
     parser.setApplicationDescription(
@@ -63,12 +97,30 @@ int main(int argc, char *argv[])
     const QCommandLineOption waylandOption(
         QStringLiteral("wayland"),
         QStringLiteral("Use native Wayland QPA backend instead of XWayland."));
+    const QCommandLineOption newInstanceOption(
+        QStringLiteral("new-instance"),
+        QStringLiteral("Launch a separate player window instead of reusing the running instance."));
     parser.addOption(waylandOption);
+    parser.addOption(newInstanceOption);
     parser.addPositionalArgument(
         QStringLiteral("media"),
-        QStringLiteral("Optional media file path or URL to open on launch."),
-        QStringLiteral("[media]"));
+        QStringLiteral("Optional media files, folder, or URL to open on launch."),
+        QStringLiteral("[media...]"));
     parser.process(app);
+
+    const QStringList positionalArgs = parser.positionalArguments();
+
+    std::unique_ptr<smp::SingleInstanceGuard> singleInstance;
+    const bool useSingleInstance =
+        !parser.isSet(newInstanceOption) && QGuiApplication::platformName() != QLatin1String("offscreen");
+    if (useSingleInstance) {
+        singleInstance = std::make_unique<smp::SingleInstanceGuard>(
+            QStringLiteral("org.aisdevlab.SourceMediaPlayer.ipc"));
+        if (singleInstance->tryForwardToExisting(positionalArgs)) {
+            return 0;
+        }
+        (void)singleInstance->startPrimaryServer();
+    }
 
     qmlRegisterType<smp::VideoSurface>("SourceMediaPlayer", 1, 0, "VideoSurface");
     qmlRegisterUncreatableType<smp::MpvController>(
@@ -101,9 +153,15 @@ int main(int argc, char *argv[])
         0,
         "ClipExporter",
         QStringLiteral("ClipExporter is owned by the application."));
+    qmlRegisterUncreatableType<smp::SettingsStore>(
+        "SourceMediaPlayer",
+        1,
+        0,
+        "SettingsStore",
+        QStringLiteral("SettingsStore is owned by the application."));
 
-    // Declare controller before engine so QML/VideoSurface/mpv_render_context
-    // are destroyed before MpvController tears down mpv_handle.
+    // Declare controllers before engine so QML/VideoSurface/mpv_render_context
+    // and adaptors unwind before MpvController tears down mpv_handle.
     smp::MpvController mpvController;
     smp::PlaylistModel playlistModel;
     const QString dbPath =
@@ -111,6 +169,10 @@ int main(int argc, char *argv[])
     smp::HistoryStore historyStore(dbPath);
     smp::WindowController windowController;
     smp::ClipExporter clipExporter;
+    smp::SettingsStore settingsStore;
+    settingsStore.applyTo(mpvController, playlistModel);
+    settingsStore.bindTo(mpvController, playlistModel);
+    smp::MprisController mprisController(&mpvController, &playlistModel);
 
     QObject::connect(
         &playlistModel,
@@ -126,7 +188,8 @@ int main(int argc, char *argv[])
         {QStringLiteral("playlistModel"), QVariant::fromValue(&playlistModel)},
         {QStringLiteral("historyStore"), QVariant::fromValue(&historyStore)},
         {QStringLiteral("windowController"), QVariant::fromValue(&windowController)},
-        {QStringLiteral("clipExporter"), QVariant::fromValue(&clipExporter)}
+        {QStringLiteral("clipExporter"), QVariant::fromValue(&clipExporter)},
+        {QStringLiteral("settingsStore"), QVariant::fromValue(&settingsStore)}
     });
 
     QObject::connect(
@@ -138,10 +201,22 @@ int main(int argc, char *argv[])
 
     engine.loadFromModule(QStringLiteral("SourceMediaPlayer"), QStringLiteral("Main"));
 
-    const QStringList positionalArgs = parser.positionalArguments();
-    if (!positionalArgs.isEmpty()) {
-        playlistModel.openFromPath(positionalArgs.first());
+    QObject::connect(&mprisController, &smp::MprisController::raiseRequested, &app, [&engine]() {
+        raiseMainWindow(engine);
+    });
+
+    if (singleInstance) {
+        QObject::connect(
+            singleInstance.get(),
+            &smp::SingleInstanceGuard::activationRequested,
+            &app,
+            [&engine, &playlistModel](const QStringList &incomingArgs) {
+                raiseMainWindow(engine);
+                openPositionalMedia(playlistModel, incomingArgs);
+            });
     }
+
+    openPositionalMedia(playlistModel, positionalArgs);
 
     return app.exec();
 }

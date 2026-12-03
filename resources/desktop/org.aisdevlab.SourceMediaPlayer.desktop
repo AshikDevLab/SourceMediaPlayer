@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=SourceMediaPlayer
+GenericName=Media Player
+Comment=Cross-platform GPU-accelerated video and audiophile music player
+Exec=sourcemediaplayer %F
+Icon=org.aisdevlab.SourceMediaPlayer
+Terminal=false
+Categories=AudioVideo;Audio;Video;Player;Qt;
+Keywords=video;audio;music;movie;player;mpv;subtitles;equalizer;
+StartupNotify=true
+StartupWMClass=org.aisdevlab.SourceMediaPlayer
+MimeType=video/mp4;video/x-matroska;video/webm;video/x-msvideo;video/quicktime;video/mpeg;video/ogg;video/mp2t;video/x-flv;video/x-ms-wmv;audio/flac;audio/mpeg;audio/mp4;audio/ogg;audio/opus;audio/wav;audio/x-wav;audio/aac;audio/x-matroska;application/x-matroska;x-scheme-handler/rtsp;x-scheme-handler/rtmp;

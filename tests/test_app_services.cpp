@@ -1,0 +1,129 @@
+#include "app/MprisController.hpp"
+#include "app/SettingsStore.hpp"
+#include "app/SingleInstanceGuard.hpp"
+#include "engine/MpvController.hpp"
+#include "library/PlaylistModel.hpp"
+
+#include <QCoreApplication>
+#include <QSettings>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QtTest/QtTest>
+
+#include <clocale>
+
+class TestAppServices : public QObject {
+    Q_OBJECT
+
+private slots:
+    void initTestCase()
+    {
+        std::setlocale(LC_NUMERIC, "C");
+    }
+
+    void settingsPersistenceRoundTripAndClamping()
+    {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QString iniPath = tempDir.path() + QStringLiteral("/settings.ini");
+
+        {
+            smp::SettingsStore store(iniPath);
+            smp::MpvController mpv;
+            smp::PlaylistModel playlist;
+
+            store.applyTo(mpv, playlist);
+            store.bindTo(mpv, playlist);
+
+            mpv.setVolume(145.0);
+            mpv.setMuted(true);
+            mpv.setSpeed(1.5);
+            mpv.setEqBand(0, 4.5);
+            mpv.setEqBand(9, -3.0);
+            mpv.setLoudnessNorm(true);
+            mpv.setReplayGainMode(QStringLiteral("album"));
+            mpv.setShaderPreset(QStringLiteral("cinema_sharpen"));
+            mpv.setDeband(true);
+            mpv.setSubScale(1.35);
+            mpv.setSubPos(88);
+            playlist.setRepeatMode(smp::PlaylistModel::RepeatAll);
+            playlist.setShuffle(true);
+            store.saveWindowSize(1440, 900);
+        }
+
+        {
+            smp::SettingsStore reloaded(iniPath);
+            smp::MpvController freshMpv;
+            smp::PlaylistModel freshPlaylist;
+            reloaded.applyTo(freshMpv, freshPlaylist);
+
+            QCOMPARE(freshMpv.volume(), 145.0);
+            QCOMPARE(freshMpv.muted(), true);
+            QCOMPARE(freshMpv.speed(), 1.5);
+            QCOMPARE(freshMpv.eqPreset(), QStringLiteral("custom"));
+            QCOMPARE(freshMpv.eqBands().at(0).toDouble(), 4.5);
+            QCOMPARE(freshMpv.eqBands().at(9).toDouble(), -3.0);
+            QCOMPARE(freshMpv.loudnessNorm(), true);
+            QCOMPARE(freshMpv.replayGainMode(), QStringLiteral("album"));
+            QCOMPARE(freshMpv.shaderPreset(), QStringLiteral("cinema_sharpen"));
+            QCOMPARE(freshMpv.deband(), true);
+            QCOMPARE(freshMpv.subScale(), 1.35);
+            QCOMPARE(freshMpv.subPos(), 88);
+            QCOMPARE(freshPlaylist.repeatMode(), smp::PlaylistModel::RepeatAll);
+            QCOMPARE(freshPlaylist.shuffle(), true);
+            QCOMPARE(reloaded.windowWidth(), 1440);
+            QCOMPARE(reloaded.windowHeight(), 900);
+        }
+
+        // Verify out-of-range INI tampering is clamped safely on load.
+        {
+            QSettings raw(iniPath, QSettings::IniFormat);
+            raw.setValue(QStringLiteral("playback/volume"), 999.0);
+            raw.setValue(QStringLiteral("playback/speed"), 0.01);
+            raw.setValue(QStringLiteral("studio/replayGainMode"), QStringLiteral("bogus"));
+            raw.setValue(QStringLiteral("window/width"), 100);
+            raw.sync();
+
+            smp::SettingsStore clamped(iniPath);
+            QCOMPARE(clamped.volume(), 200.0);
+            QCOMPARE(clamped.speed(), 0.25);
+            QCOMPARE(clamped.replayGainMode(), QStringLiteral("no"));
+            QCOMPARE(clamped.windowWidth(), 640);
+        }
+    }
+
+    void singleInstanceIpcForwardsArgs()
+    {
+        const QString serverName = QStringLiteral("smp-test-ipc-%1")
+                                       .arg(QCoreApplication::applicationPid());
+
+        smp::SingleInstanceGuard primary(serverName);
+        QVERIFY(primary.startPrimaryServer());
+        QVERIFY(primary.isPrimary());
+
+        QSignalSpy spy(&primary, &smp::SingleInstanceGuard::activationRequested);
+        QVERIFY(spy.isValid());
+
+        smp::SingleInstanceGuard secondary(serverName);
+        const QStringList args{QStringLiteral("/tmp/movie.mkv"), QStringLiteral("/tmp/track.flac")};
+        QVERIFY(secondary.tryForwardToExisting(args));
+
+        QTRY_COMPARE_WITH_TIMEOUT(spy.count(), 1, 2000);
+        QCOMPARE(spy.takeFirst().at(0).toStringList(), args);
+    }
+
+    void mprisControllerSafeLifecycle()
+    {
+        smp::MpvController mpv;
+        smp::PlaylistModel playlist;
+        smp::MprisController mpris(&mpv, &playlist);
+
+        mpv.setVolume(85.0);
+        mpv.setSpeed(1.25);
+        playlist.setShuffle(true);
+        QVERIFY(mpris.serviceName().isEmpty() == !mpris.isActive());
+    }
+};
+
+QTEST_MAIN(TestAppServices)
+#include "test_app_services.moc"

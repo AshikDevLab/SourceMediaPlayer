@@ -333,3 +333,50 @@ A living engineering study guide grounded directly in the **SourceMediaPlayer** 
 - **Relevant Files & Concepts**:
   - [`src/engine/MpvController.cpp`](../src/engine/MpvController.cpp), [`qml/Main.qml`](../qml/Main.qml)
   - Concepts: Asynchronous `mpv_command_async` reply correlation (`reply_userdata`), render-thread deadlock avoidance.
+
+---
+
+## Milestone 3B — Persistence, Single-Instance IPC, MPRIS2 & Cross-Platform Packaging
+
+### 22. How does `SingleInstanceGuard` handle concurrent file opens cleanly and recover from crashes?
+
+- **Concise Answer (20–30s)**:
+  > Using `QLocalServer` and `QLocalSocket`, a secondary launch attempts `tryForwardToExisting()` with a compact JSON payload of CLI arguments (`--new-instance` bypasses this). If an active window acknowledges with `"OK"`, the second process exits cleanly in milliseconds while the primary window raises itself and loads the media. If a prior crash left an orphaned Unix domain socket, `startPrimaryServer()` removes the stale socket only after forwarding fails, preventing lockouts.
+
+- **Deep-Dive & Trade-offs**:
+  - **PID lockfiles (rejected)**: Vulnerable to PID reuse and offer no channel to pass opened file URLs from the OS file manager to the live player.
+  - **`QLocalServer` + `UserAccessOption` (chosen)**: Cross-platform over Unix sockets on Linux/macOS and named pipes on Windows, restricts IPC to the current OS user, and cleanly supports both `--new-instance` and `--wayland` flags.
+
+- **Relevant Files & Concepts**:
+  - [`src/app/SingleInstanceGuard.hpp`](../src/app/SingleInstanceGuard.hpp), [`src/app/SingleInstanceGuard.cpp`](../src/app/SingleInstanceGuard.cpp), [`src/main.cpp`](../src/main.cpp)
+  - Concepts: Domain-socket / named-pipe IPC, stale socket cleanup, single-instance window activation.
+
+---
+
+### 23. How does `MprisController` expose hardware media keys and GNOME/KDE OS controls without tight coupling?
+
+- **Concise Answer (20–30s)**:
+  > Under `#if defined(Q_OS_LINUX) && defined(SMP_HAS_DBUS)`, `MprisController` registers two `QDBusAbstractAdaptor` interfaces (`org.mpris.MediaPlayer2` and `org.mpris.MediaPlayer2.Player`) on `/org/mpris/MediaPlayer2` backed directly by `MpvController` and `PlaylistModel`, emitting explicit `org.freedesktop.DBus.Properties.PropertiesChanged` signals on track/state changes. If the D-Bus session bus is unavailable or on Windows/macOS, it degrades safely to a zero-overhead stub.
+
+- **Deep-Dive & Trade-offs**:
+  - Explicit `PropertiesChanged` emission ensures desktop lock-screen controls, panel media applets, and `playerctl` update immediately on title, artist, album, volume, speed, or pause transitions without polling.
+  - Keeping destruction strictly ordered in `main.cpp` (`MprisController` declared after `MpvController` and `PlaylistModel`) guarantees D-Bus objects unregister cleanly before playback controllers tear down.
+
+- **Relevant Files & Concepts**:
+  - [`src/app/MprisController.hpp`](../src/app/MprisController.hpp), [`src/app/MprisController.cpp`](../src/app/MprisController.cpp), [`src/main.cpp`](../src/main.cpp)
+  - Concepts: MPRIS2 D-Bus specification, `QDBusAbstractAdaptor`, cross-platform platform abstraction.
+
+---
+
+### 24. How are user preferences persisted without startup feedback loops, and how is Linux/cross-platform packaging structured?
+
+- **Concise Answer (20–30s)**:
+  > `SettingsStore` loads and clamps `settings.ini` values first, applies them to `MpvController` and `PlaylistModel` via `applyTo()`, and only then connects write-back observers via `bindTo()`, preventing initial startup restoration from triggering redundant disk syncs. For distribution, `CMakeLists.txt` uses `GNUInstallDirs` + `CPack` to install the binary, `.desktop` MIME associations, scalable brand SVG icon, and AppStream metadata cleanly into FHS paths or native installers (`DEB`, `TGZ`, `NSIS`, `DragNDrop`).
+
+- **Deep-Dive & Trade-offs**:
+  - **Custom INI bounds clamping**: Protecting against malformed or out-of-range user edits (`volume` clamped `[0, 200]`, `speed` `[0.25, 4.0]`, `windowWidth` `>= 640`) guarantees safe restoration on any monitor DPI or setup.
+  - Separating custom 10-band EQ gains (`eqBands` CSV) alongside `eqPreset` ensures both built-in presets and user-sculpted EQ curves survive restarts.
+
+- **Relevant Files & Concepts**:
+  - [`src/app/SettingsStore.hpp`](../src/app/SettingsStore.hpp), [`src/app/SettingsStore.cpp`](../src/app/SettingsStore.cpp), [`resources/desktop/org.aisdevlab.SourceMediaPlayer.desktop`](../resources/desktop/org.aisdevlab.SourceMediaPlayer.desktop), [`CMakeLists.txt`](../CMakeLists.txt)
+  - Concepts: Apply-before-bind persistence, `GNUInstallDirs`, Freedesktop `.desktop` + AppStream MetaInfo, `CPack`.

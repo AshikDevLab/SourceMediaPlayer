@@ -12,6 +12,7 @@ ApplicationWindow {
     required property HistoryStore historyStore
     required property WindowController windowController
     required property ClipExporter clipExporter
+    required property SettingsStore settingsStore
 
     property bool hudActive: true
     property bool playlistOpen: false
@@ -24,8 +25,8 @@ ApplicationWindow {
 
     property int savedX: 100
     property int savedY: 100
-    property int savedWidth: 1280
-    property int savedHeight: 720
+    property int savedWidth: settingsStore.windowWidth
+    property int savedHeight: settingsStore.windowHeight
     property bool savedAlwaysOnTop: false
 
     property var currentBookmarks: []
@@ -37,8 +38,8 @@ ApplicationWindow {
     property string toastText: ""
     property bool toastError: false
 
-    width: 1280
-    height: 720
+    width: settingsStore.windowWidth
+    height: settingsStore.windowHeight
     minimumWidth: miniMode ? 360 : 640
     minimumHeight: miniMode ? 202 : 360
     visible: true
@@ -160,7 +161,14 @@ ApplicationWindow {
         }
     }
 
-    onClosing: root.flushTrackedProgress()
+    onClosing: {
+        root.flushTrackedProgress()
+        if (!root.miniMode && !root.isFullscreen && !root.isMaximized) {
+            root.settingsStore.saveWindowSize(root.width, root.height)
+        } else {
+            root.settingsStore.saveWindowSize(root.savedWidth, root.savedHeight)
+        }
+    }
 
     Connections {
         target: root.historyStore
