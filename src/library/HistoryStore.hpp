@@ -51,9 +51,12 @@ public:
         const QString &label = QString());
     Q_INVOKABLE bool removeBookmark(int bookmarkId, const QString &mediaPath);
     [[nodiscard]] Q_INVOKABLE QVariantList recentHistory(int limit = 15) const;
+    Q_INVOKABLE bool removeHistoryEntry(const QString &mediaPath);
+    Q_INVOKABLE void clearHistory();
 
 signals:
     void bookmarksChanged(const QString &mediaPath);
+    void historyChanged();
 
 private:
     bool initSchema();

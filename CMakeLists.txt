@@ -102,6 +102,8 @@ add_library(smp_media STATIC
     src/media/FfmpegTypes.hpp
     src/media/MediaInspector.hpp
     src/media/MediaInspector.cpp
+    src/media/SubtitleSearchService.hpp
+    src/media/SubtitleSearchService.cpp
     src/media/ThumbnailExtractor.hpp
     src/media/ThumbnailExtractor.cpp
     src/media/ThumbnailProvider.hpp
@@ -116,6 +118,7 @@ target_link_libraries(smp_media PUBLIC
     Qt6::Core
     Qt6::Concurrent
     Qt6::Gui
+    Qt6::Network
     Qt6::Quick
     PkgConfig::FFMPEG
 )
@@ -123,6 +126,8 @@ target_link_libraries(smp_media PUBLIC
 smp_enable_strict_warnings(smp_media)
 
 add_library(smp_app STATIC
+    src/app/HotkeyStore.hpp
+    src/app/HotkeyStore.cpp
     src/app/MprisController.hpp
     src/app/MprisController.cpp
     src/app/SettingsStore.hpp
@@ -176,6 +181,8 @@ set_source_files_properties(qml/overlays/OpenUrlDialog.qml PROPERTIES QT_RESOURC
 set_source_files_properties(qml/overlays/StatsHud.qml PROPERTIES QT_RESOURCE_ALIAS StatsHud.qml)
 set_source_files_properties(qml/overlays/MusicView.qml PROPERTIES QT_RESOURCE_ALIAS MusicView.qml)
 set_source_files_properties(qml/overlays/ClipExportDialog.qml PROPERTIES QT_RESOURCE_ALIAS ClipExportDialog.qml)
+set_source_files_properties(qml/overlays/PreferencesDialog.qml PROPERTIES QT_RESOURCE_ALIAS PreferencesDialog.qml)
+set_source_files_properties(qml/overlays/SubtitleSearchDialog.qml PROPERTIES QT_RESOURCE_ALIAS SubtitleSearchDialog.qml)
 
 set(SMP_ICON_NAMES
     play pause prev next
@@ -216,6 +223,8 @@ qt_add_qml_module(sourcemediaplayer
         qml/overlays/StatsHud.qml
         qml/overlays/MusicView.qml
         qml/overlays/ClipExportDialog.qml
+        qml/overlays/PreferencesDialog.qml
+        qml/overlays/SubtitleSearchDialog.qml
     RESOURCES
         ${SMP_ICON_FILES}
         resources/desktop/org.aisdevlab.SourceMediaPlayer.svg
@@ -330,6 +339,16 @@ add_test(NAME test_app_services COMMAND test_app_services)
 set_tests_properties(test_app_services PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
 )
+
+add_executable(test_subtitle_search
+    tests/test_subtitle_search.cpp
+)
+target_link_libraries(test_subtitle_search PRIVATE
+    smp_media
+    Qt6::Test
+)
+smp_enable_strict_warnings(test_subtitle_search)
+add_test(NAME test_subtitle_search COMMAND test_subtitle_search)
 
 include(GNUInstallDirs)
 

@@ -163,26 +163,31 @@ void HistoryStore::saveProgress(
         : title;
     const qint64 now = QDateTime::currentSecsSinceEpoch();
 
-    std::lock_guard lock(m_mutex);
-    const SqliteStmtPtr stmt = prepareStmt(
-        m_db.get(),
-        "INSERT INTO playback_history(media_path, title, position, duration, updated_at) "
-        "VALUES(?1, ?2, ?3, ?4, ?5) "
-        "ON CONFLICT(media_path) DO UPDATE SET "
-        "title = excluded.title, "
-        "position = excluded.position, "
-        "duration = excluded.duration, "
-        "updated_at = excluded.updated_at;");
-    if (!stmt) {
-        return;
+    bool ok = false;
+    {
+        std::lock_guard lock(m_mutex);
+        const SqliteStmtPtr stmt = prepareStmt(
+            m_db.get(),
+            "INSERT INTO playback_history(media_path, title, position, duration, updated_at) "
+            "VALUES(?1, ?2, ?3, ?4, ?5) "
+            "ON CONFLICT(media_path) DO UPDATE SET "
+            "title = excluded.title, "
+            "position = excluded.position, "
+            "duration = excluded.duration, "
+            "updated_at = excluded.updated_at;");
+        if (stmt) {
+            bindText(stmt.get(), 1, mediaPath);
+            bindText(stmt.get(), 2, effectiveTitle);
+            sqlite3_bind_double(stmt.get(), 3, storedPos);
+            sqlite3_bind_double(stmt.get(), 4, duration);
+            sqlite3_bind_int64(stmt.get(), 5, now);
+            ok = sqlite3_step(stmt.get()) == SQLITE_DONE;
+        }
     }
 
-    bindText(stmt.get(), 1, mediaPath);
-    bindText(stmt.get(), 2, effectiveTitle);
-    sqlite3_bind_double(stmt.get(), 3, storedPos);
-    sqlite3_bind_double(stmt.get(), 4, duration);
-    sqlite3_bind_int64(stmt.get(), 5, now);
-    sqlite3_step(stmt.get());
+    if (ok) {
+        emit historyChanged();
+    }
 }
 
 double HistoryStore::resumePosition(const QString &mediaPath) const
@@ -316,16 +321,61 @@ QVariantList HistoryStore::recentHistory(int limit) const
 
     sqlite3_bind_int(stmt.get(), 1, limit);
     while (sqlite3_step(stmt.get()) == SQLITE_ROW) {
+        const double pos = sqlite3_column_double(stmt.get(), 2);
+        const double dur = sqlite3_column_double(stmt.get(), 3);
         QVariantMap row;
         row.insert(QStringLiteral("mediaPath"), columnText(stmt.get(), 0));
         row.insert(QStringLiteral("title"), columnText(stmt.get(), 1));
-        row.insert(QStringLiteral("position"), sqlite3_column_double(stmt.get(), 2));
-        row.insert(QStringLiteral("duration"), sqlite3_column_double(stmt.get(), 3));
+        row.insert(QStringLiteral("position"), pos);
+        row.insert(QStringLiteral("duration"), dur);
+        row.insert(QStringLiteral("formattedPosition"), formatTimestamp(pos));
+        row.insert(QStringLiteral("formattedDuration"), formatTimestamp(dur));
         row.insert(QStringLiteral("updatedAt"), static_cast<qint64>(sqlite3_column_int64(stmt.get(), 4)));
         result.append(row);
     }
 
     return result;
+}
+
+bool HistoryStore::removeHistoryEntry(const QString &mediaPath)
+{
+    if (!m_db || mediaPath.isEmpty()) {
+        return false;
+    }
+
+    bool ok = false;
+    {
+        std::lock_guard lock(m_mutex);
+        const SqliteStmtPtr stmt = prepareStmt(
+            m_db.get(),
+            "DELETE FROM playback_history WHERE media_path = ?1;");
+        if (stmt) {
+            bindText(stmt.get(), 1, mediaPath);
+            ok = sqlite3_step(stmt.get()) == SQLITE_DONE && sqlite3_changes(m_db.get()) > 0;
+        }
+    }
+
+    if (ok) {
+        emit historyChanged();
+    }
+    return ok;
+}
+
+void HistoryStore::clearHistory()
+{
+    if (!m_db) {
+        return;
+    }
+
+    {
+        std::lock_guard lock(m_mutex);
+        char *errMsg = nullptr;
+        sqlite3_exec(m_db.get(), "DELETE FROM playback_history;", nullptr, nullptr, &errMsg);
+        if (errMsg != nullptr) {
+            sqlite3_free(errMsg);
+        }
+    }
+    emit historyChanged();
 }
 
 } // namespace smp

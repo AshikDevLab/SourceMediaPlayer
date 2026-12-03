@@ -13,6 +13,8 @@ ApplicationWindow {
     required property WindowController windowController
     required property ClipExporter clipExporter
     required property SettingsStore settingsStore
+    required property HotkeyStore hotkeyStore
+    required property SubtitleSearchService subtitleSearchService
 
     property bool hudActive: true
     property bool playlistOpen: false
@@ -30,6 +32,7 @@ ApplicationWindow {
     property bool savedAlwaysOnTop: false
 
     property var currentBookmarks: []
+    property var recentItems: []
     property string trackedPath: ""
     property string trackedTitle: ""
     property double trackedPos: 0.0
@@ -37,6 +40,10 @@ ApplicationWindow {
 
     property string toastText: ""
     property bool toastError: false
+    readonly property bool modalOpen: preferencesDialog.visible
+                                    || subtitleSearchDialog.visible
+                                    || openUrlDialog.visible
+                                    || clipExportDialog.visible
 
     width: settingsStore.windowWidth
     height: settingsStore.windowHeight
@@ -149,6 +156,12 @@ ApplicationWindow {
         }
     }
 
+    function refreshRecentHistory() {
+        root.recentItems = root.historyStore.recentHistory(5)
+    }
+
+    Component.onCompleted: root.refreshRecentHistory()
+
     function addCurrentBookmark() {
         if (!root.mpvController.hasMedia || root.mpvController.currentPath.length === 0) {
             return
@@ -178,6 +191,10 @@ ApplicationWindow {
                 root.refreshBookmarks()
             }
         }
+
+        function onHistoryChanged() {
+            root.refreshRecentHistory()
+        }
     }
 
     Connections {
@@ -192,6 +209,9 @@ ApplicationWindow {
 
         function onHasMediaChanged() {
             root.revealHud()
+            if (!root.mpvController.hasMedia) {
+                root.refreshRecentHistory()
+            }
         }
 
         function onCurrentPathChanged() {
@@ -269,6 +289,19 @@ ApplicationWindow {
 
         function onExportFailed(error) {
             root.showToast(error, true)
+        }
+    }
+
+    Connections {
+        target: root.subtitleSearchService
+
+        function onSubtitleDownloaded(localPath) {
+            root.mpvController.addSubtitleFile(localPath)
+            root.showToast("Online subtitle loaded", false)
+        }
+
+        function onSearchError(message) {
+            root.showToast(message, true)
         }
     }
 
@@ -350,6 +383,16 @@ ApplicationWindow {
         onAccepted: root.playlistModel.openFromPath(selectedFolder.toString())
     }
 
+    FileDialog {
+        id: openShaderDialog
+        title: "Load Custom GLSL Shader"
+        nameFilters: [
+            "GLSL Shader files (*.glsl *.hook)",
+            "All files (*)"
+        ]
+        onAccepted: root.mpvController.setCustomShaderPath(selectedFile.toString())
+    }
+
     OpenUrlDialog {
         id: openUrlDialog
         onUrlSubmitted: url => root.playlistModel.openFromPath(url)
@@ -361,9 +404,26 @@ ApplicationWindow {
         clipExporter: root.clipExporter
     }
 
-    // Keyboard shortcuts
+    PreferencesDialog {
+        id: preferencesDialog
+        hotkeyStore: root.hotkeyStore
+        settingsStore: root.settingsStore
+        mpvController: root.mpvController
+        onLoadCustomShaderRequested: openShaderDialog.open()
+    }
+
+    SubtitleSearchDialog {
+        id: subtitleSearchDialog
+        mpvController: root.mpvController
+        settingsStore: root.settingsStore
+        subtitleSearchService: root.subtitleSearchService
+        onOpenPreferencesRequested: preferencesDialog.openOnTab(2)
+    }
+
+    // Keyboard shortcuts (bound to HotkeyStore, disabled while modal dialogs are capturing input)
     Shortcut {
-        sequence: "Space"
+        enabled: !root.modalOpen
+        sequence: root.hotkeyStore.bindings.playPause || "Space"
         onActivated: {
             if (root.mpvController.hasMedia) {
                 root.mpvController.togglePlayPause()
@@ -372,47 +432,56 @@ ApplicationWindow {
         }
     }
     Shortcut {
-        sequence: "Left"
+        enabled: !root.modalOpen
+        sequence: root.hotkeyStore.bindings.seekBack || "Left"
         onActivated: root.mpvController.seekRelative(-5)
     }
     Shortcut {
-        sequence: "Right"
+        enabled: !root.modalOpen
+        sequence: root.hotkeyStore.bindings.seekForward || "Right"
         onActivated: root.mpvController.seekRelative(5)
     }
     Shortcut {
-        sequence: "Shift+Left"
+        enabled: !root.modalOpen
+        sequence: root.hotkeyStore.bindings.seekBackLong || "Shift+Left"
         onActivated: root.mpvController.seekRelative(-30)
     }
     Shortcut {
-        sequence: "Shift+Right"
+        enabled: !root.modalOpen
+        sequence: root.hotkeyStore.bindings.seekForwardLong || "Shift+Right"
         onActivated: root.mpvController.seekRelative(30)
     }
     Shortcut {
-        sequence: "Up"
+        enabled: !root.modalOpen
+        sequence: root.hotkeyStore.bindings.volumeUp || "Up"
         onActivated: {
             root.mpvController.adjustVolume(5)
             root.showToast("Volume " + Math.round(root.mpvController.volume) + "%", false)
         }
     }
     Shortcut {
-        sequence: "Down"
+        enabled: !root.modalOpen
+        sequence: root.hotkeyStore.bindings.volumeDown || "Down"
         onActivated: {
             root.mpvController.adjustVolume(-5)
             root.showToast("Volume " + Math.round(root.mpvController.volume) + "%", false)
         }
     }
     Shortcut {
-        sequence: "M"
+        enabled: !root.modalOpen
+        sequence: root.hotkeyStore.bindings.mute || "M"
         onActivated: {
             root.mpvController.toggleMute()
             root.showToast(root.mpvController.muted ? "Muted" : "Unmuted", false)
         }
     }
     Shortcut {
-        sequence: "F"
+        enabled: !root.modalOpen
+        sequence: root.hotkeyStore.bindings.fullscreen || "F"
         onActivated: root.toggleFullscreen()
     }
     Shortcut {
+        enabled: !root.modalOpen
         sequence: "Escape"
         onActivated: {
             if (root.studioOpen) {
@@ -425,19 +494,25 @@ ApplicationWindow {
         }
     }
     Shortcut {
-        sequences: ["O", StandardKey.Open]
+        enabled: !root.modalOpen
+        sequences: (root.hotkeyStore.bindings.openFile === "O" || !root.hotkeyStore.bindings.openFile)
+                   ? ["O", StandardKey.Open]
+                   : [root.hotkeyStore.bindings.openFile]
         onActivated: openFileDialog.open()
     }
     Shortcut {
+        enabled: !root.modalOpen
         sequence: "Ctrl+Shift+O"
         onActivated: openFolderDialog.open()
     }
     Shortcut {
+        enabled: !root.modalOpen
         sequence: "Ctrl+U"
         onActivated: openUrlDialog.open()
     }
     Shortcut {
-        sequence: "L"
+        enabled: !root.modalOpen
+        sequence: root.hotkeyStore.bindings.playlist || "L"
         onActivated: {
             if (!root.miniMode) {
                 root.playlistOpen = !root.playlistOpen
@@ -449,7 +524,8 @@ ApplicationWindow {
         }
     }
     Shortcut {
-        sequence: "E"
+        enabled: !root.modalOpen
+        sequence: root.hotkeyStore.bindings.studio || "E"
         onActivated: {
             if (!root.miniMode) {
                 root.studioOpen = !root.studioOpen
@@ -461,14 +537,17 @@ ApplicationWindow {
         }
     }
     Shortcut {
+        enabled: !root.modalOpen
         sequence: "PgUp"
         onActivated: root.playlistModel.previous()
     }
     Shortcut {
+        enabled: !root.modalOpen
         sequence: "PgDown"
         onActivated: root.playlistModel.next(false)
     }
     Shortcut {
+        enabled: !root.modalOpen
         sequence: "["
         onActivated: {
             root.mpvController.setSpeed(root.mpvController.speed - 0.1)
@@ -476,6 +555,7 @@ ApplicationWindow {
         }
     }
     Shortcut {
+        enabled: !root.modalOpen
         sequence: "]"
         onActivated: {
             root.mpvController.setSpeed(root.mpvController.speed + 0.1)
@@ -483,6 +563,7 @@ ApplicationWindow {
         }
     }
     Shortcut {
+        enabled: !root.modalOpen
         sequence: "Backspace"
         onActivated: {
             root.mpvController.setSpeed(1.0)
@@ -490,23 +571,28 @@ ApplicationWindow {
         }
     }
     Shortcut {
+        enabled: !root.modalOpen
         sequence: "A"
         onActivated: root.mpvController.cycleAudioTrack()
     }
     Shortcut {
+        enabled: !root.modalOpen
         sequence: "S"
         onActivated: root.mpvController.cycleSubtitleTrack()
     }
     Shortcut {
-        sequence: "T"
+        enabled: !root.modalOpen
+        sequence: root.hotkeyStore.bindings.pin || "T"
         onActivated: root.setAlwaysOnTop(!root.alwaysOnTop)
     }
     Shortcut {
-        sequence: "Ctrl+M"
+        enabled: !root.modalOpen
+        sequence: root.hotkeyStore.bindings.miniMode || "Ctrl+M"
         onActivated: root.toggleMiniMode()
     }
     Shortcut {
-        sequence: "Tab"
+        enabled: !root.modalOpen
+        sequence: root.hotkeyStore.bindings.stats || "Tab"
         onActivated: {
             if (!root.miniMode) {
                 root.statsOpen = !root.statsOpen
@@ -514,6 +600,7 @@ ApplicationWindow {
         }
     }
     Shortcut {
+        enabled: !root.modalOpen
         sequence: "."
         onActivated: {
             if (root.mpvController.hasMedia) {
@@ -523,6 +610,7 @@ ApplicationWindow {
         }
     }
     Shortcut {
+        enabled: !root.modalOpen
         sequence: ","
         onActivated: {
             if (root.mpvController.hasMedia) {
@@ -532,7 +620,8 @@ ApplicationWindow {
         }
     }
     Shortcut {
-        sequence: "R"
+        enabled: !root.modalOpen
+        sequence: root.hotkeyStore.bindings.abLoop || "R"
         onActivated: {
             const msg = root.mpvController.cycleAbLoop()
             if (msg.length > 0) {
@@ -541,6 +630,7 @@ ApplicationWindow {
         }
     }
     Shortcut {
+        enabled: !root.modalOpen
         sequence: "Shift+A"
         onActivated: {
             if (root.mpvController.hasMedia) {
@@ -550,6 +640,7 @@ ApplicationWindow {
         }
     }
     Shortcut {
+        enabled: !root.modalOpen
         sequence: "Shift+B"
         onActivated: {
             if (root.mpvController.hasMedia) {
@@ -561,6 +652,7 @@ ApplicationWindow {
         }
     }
     Shortcut {
+        enabled: !root.modalOpen
         sequence: "Shift+C"
         onActivated: {
             root.mpvController.clearAbLoop()
@@ -568,11 +660,13 @@ ApplicationWindow {
         }
     }
     Shortcut {
-        sequence: "B"
+        enabled: !root.modalOpen
+        sequence: root.hotkeyStore.bindings.bookmark || "B"
         onActivated: root.addCurrentBookmark()
     }
     Shortcut {
-        sequence: "Ctrl+S"
+        enabled: !root.modalOpen
+        sequence: root.hotkeyStore.bindings.screenshot || "Ctrl+S"
         onActivated: {
             if (!root.mpvController.hasMedia) {
                 return
@@ -585,7 +679,8 @@ ApplicationWindow {
         }
     }
     Shortcut {
-        sequence: "Ctrl+E"
+        enabled: !root.modalOpen
+        sequence: root.hotkeyStore.bindings.clipTrim || "Ctrl+E"
         onActivated: {
             if (!root.mpvController.hasMedia) {
                 return
@@ -595,6 +690,163 @@ ApplicationWindow {
             } else {
                 root.showToast("Clip trimming requires a local media file", false)
             }
+        }
+    }
+    Shortcut {
+        enabled: !root.modalOpen
+        sequence: root.hotkeyStore.bindings.onlineSubtitles || "Ctrl+Shift+S"
+        onActivated: {
+            if (root.mpvController.hasMedia) {
+                subtitleSearchDialog.openForCurrentMedia()
+            }
+        }
+    }
+    Shortcut {
+        enabled: !root.modalOpen
+        sequence: root.hotkeyStore.bindings.preferences || "Ctrl+,"
+        onActivated: preferencesDialog.openOnTab(0)
+    }
+
+    // Right-click Cinema Glass context menu
+    Menu {
+        id: canvasContextMenu
+        width: 225
+
+        background: Rectangle {
+            radius: Theme.radiusControl
+            color: Theme.popupGlass
+            border.color: Theme.borderSubtle
+            border.width: 1
+        }
+
+        delegate: MenuItem {
+            id: ctxItem
+            implicitHeight: 30
+            leftPadding: 12
+            rightPadding: 12
+            contentItem: RowLayout {
+                spacing: 8
+                Label {
+                    Layout.fillWidth: true
+                    text: ctxItem.text
+                    color: ctxItem.enabled ? Theme.textPrimary : Theme.textSecondary
+                    font.pixelSize: 12
+                    elide: Text.ElideRight
+                }
+                Label {
+                    visible: ctxItem.checkable && ctxItem.checked
+                    text: "✓"
+                    color: Theme.accentHover
+                    font.pixelSize: 12
+                    font.weight: Font.Bold
+                }
+            }
+            background: Rectangle {
+                radius: 6
+                color: ctxItem.highlighted ? Theme.surfaceHover : "transparent"
+            }
+        }
+
+        MenuItem {
+            enabled: root.mpvController.hasMedia
+            text: root.mpvController.paused ? "Play" : "Pause"
+            onTriggered: root.mpvController.togglePlayPause()
+        }
+        MenuItem {
+            text: "Open File…"
+            onTriggered: openFileDialog.open()
+        }
+        MenuItem {
+            text: "Open Folder…"
+            onTriggered: openFolderDialog.open()
+        }
+        MenuItem {
+            text: "Open URL…"
+            onTriggered: openUrlDialog.open()
+        }
+        MenuSeparator {
+            contentItem: Rectangle { implicitHeight: 1; color: Theme.borderSubtle }
+        }
+        Menu {
+            title: "Playback Speed"
+            width: 140
+            background: Rectangle {
+                radius: Theme.radiusControl
+                color: Theme.popupGlass
+                border.color: Theme.borderSubtle
+                border.width: 1
+            }
+            delegate: MenuItem {
+                id: spdMenuItem
+                implicitHeight: 28
+                contentItem: Label {
+                    text: spdMenuItem.text
+                    color: Theme.textPrimary
+                    font.pixelSize: 12
+                }
+                background: Rectangle {
+                    radius: 6
+                    color: spdMenuItem.highlighted ? Theme.surfaceHover : "transparent"
+                }
+            }
+            Repeater {
+                model: [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
+                delegate: MenuItem {
+                    required property real modelData
+                    text: modelData + "x"
+                    onTriggered: root.mpvController.setSpeed(modelData)
+                }
+            }
+        }
+        MenuItem {
+            enabled: !root.miniMode
+            text: "Pro Studio Drawer…"
+            onTriggered: {
+                root.studioOpen = !root.studioOpen
+                if (root.studioOpen) root.playlistOpen = false
+                root.revealHud()
+            }
+        }
+        MenuItem {
+            enabled: root.mpvController.hasMedia
+            text: "Online Subtitles…"
+            onTriggered: subtitleSearchDialog.openForCurrentMedia()
+        }
+        MenuItem {
+            enabled: root.mpvController.hasMedia && !root.mpvController.isAudioOnly
+            text: "Take Screenshot"
+            onTriggered: root.mpvController.takeScreenshot()
+        }
+        MenuItem {
+            enabled: root.mpvController.hasMedia && playerHud.isLocalMedia
+            text: "Lossless Clip Trimmer…"
+            onTriggered: clipExportDialog.openForCurrentMedia()
+        }
+        MenuSeparator {
+            contentItem: Rectangle { implicitHeight: 1; color: Theme.borderSubtle }
+        }
+        MenuItem {
+            checkable: true
+            checked: root.alwaysOnTop
+            text: "Always on Top (Pin)"
+            onTriggered: root.setAlwaysOnTop(!root.alwaysOnTop)
+        }
+        MenuItem {
+            checkable: true
+            checked: root.miniMode
+            text: "Mini-Player Mode"
+            onTriggered: root.toggleMiniMode()
+        }
+        MenuItem {
+            enabled: !root.miniMode
+            checkable: true
+            checked: root.statsOpen
+            text: "Live Stats HUD"
+            onTriggered: root.statsOpen = !root.statsOpen
+        }
+        MenuItem {
+            text: "Preferences & Hotkeys…"
+            onTriggered: preferencesDialog.openOnTab(0)
         }
     }
 
@@ -610,21 +862,28 @@ ApplicationWindow {
         id: canvasMouseArea
         anchors.fill: parent
         hoverEnabled: true
-        acceptedButtons: Qt.LeftButton
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
         cursorShape: root.hudActive || !root.mpvController.hasMedia ? Qt.ArrowCursor : Qt.BlankCursor
 
         onPositionChanged: root.revealHud()
 
-        onClicked: {
+        onClicked: mouse => {
             root.revealHud()
-            if (root.mpvController.hasMedia) {
+            if (mouse.button === Qt.RightButton) {
+                singleClickTimer.stop()
+                canvasContextMenu.popup()
+                return
+            }
+            if (mouse.button === Qt.LeftButton && root.mpvController.hasMedia) {
                 singleClickTimer.restart()
             }
         }
 
-        onDoubleClicked: {
-            singleClickTimer.stop()
-            root.toggleFullscreen()
+        onDoubleClicked: mouse => {
+            if (mouse.button === Qt.LeftButton) {
+                singleClickTimer.stop()
+                root.toggleFullscreen()
+            }
         }
 
         onWheel: wheel => {
@@ -753,10 +1012,126 @@ ApplicationWindow {
                 }
             }
 
+            // Continue Watching / Recent Media (powered by SQLite HistoryStore)
+            ColumnLayout {
+                visible: root.recentItems.length > 0 && !root.miniMode
+                Layout.fillWidth: true
+                Layout.topMargin: Theme.spaceSm
+                spacing: 4
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Label {
+                        Layout.fillWidth: true
+                        text: "Continue Watching"
+                        color: Theme.textSecondary
+                        font.pixelSize: 11
+                        font.weight: Font.DemiBold
+                    }
+                    Button {
+                        focusPolicy: Qt.NoFocus
+                        implicitHeight: 20
+                        implicitWidth: clearHistLbl.implicitWidth + 8
+                        onClicked: root.historyStore.clearHistory()
+                        contentItem: Label {
+                            id: clearHistLbl
+                            text: "Clear"
+                            color: parent.hovered ? Theme.textPrimary : Theme.textSecondary
+                            font.pixelSize: 10
+                        }
+                        background: Rectangle {
+                            radius: 4
+                            color: parent.hovered ? Theme.ghostHover : "transparent"
+                        }
+                    }
+                }
+
+                Repeater {
+                    model: root.recentItems
+
+                    delegate: Rectangle {
+                        required property var modelData
+                        readonly property real ratio: modelData.duration > 0.0
+                            ? Math.max(0.0, Math.min(1.0, modelData.position / modelData.duration))
+                            : 0.0
+
+                        Layout.fillWidth: true
+                        height: 36
+                        radius: 8
+                        color: itemMouse.containsMouse ? Theme.surfaceHover : "#14FFFFFF"
+                        border.color: Theme.borderSubtle
+                        border.width: 1
+
+                        MouseArea {
+                            id: itemMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.playlistModel.openFromPath(modelData.mediaPath)
+                        }
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 6
+                            spacing: 8
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 3
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 6
+                                    Label {
+                                        Layout.fillWidth: true
+                                        elide: Text.ElideRight
+                                        text: modelData.title
+                                        color: Theme.textPrimary
+                                        font.pixelSize: 11
+                                        font.weight: Font.Medium
+                                    }
+                                    Label {
+                                        text: modelData.position >= 5.0
+                                              ? (modelData.formattedPosition + " / " + modelData.formattedDuration)
+                                              : modelData.formattedDuration
+                                        color: Theme.textSecondary
+                                        font.pixelSize: 10
+                                        font.family: "monospace"
+                                    }
+                                }
+
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    height: 2
+                                    radius: 1
+                                    color: Theme.trackBackground
+                                    Rectangle {
+                                        width: parent.width * ratio
+                                        height: parent.height
+                                        radius: 1
+                                        color: Theme.accent
+                                    }
+                                }
+                            }
+
+                            IconButton {
+                                iconName: "close"
+                                buttonSize: 22
+                                iconSize: 12
+                                dangerHover: true
+                                toolTipText: "Remove from history"
+                                onClicked: root.historyStore.removeHistoryEntry(modelData.mediaPath)
+                            }
+                        }
+                    }
+                }
+            }
+
             Label {
                 Layout.alignment: Qt.AlignHCenter
                 Layout.topMargin: Theme.spaceXs
-                text: "Space: Play/Pause  •  L: Playlist  •  A/S: Tracks  •  F: Fullscreen"
+                text: "Space: Play/Pause  •  Right-Click: Menu  •  Ctrl+,: Preferences"
                 color: Theme.textSecondary
                 font.pixelSize: 11
             }
@@ -849,6 +1224,7 @@ ApplicationWindow {
         mpvController: root.mpvController
         opened: root.studioOpen && !root.miniMode
         onOpenSubtitleRequested: openSubtitleDialog.open()
+        onOpenCustomShaderRequested: openShaderDialog.open()
         onCloseRequested: root.studioOpen = false
     }
 
@@ -876,6 +1252,12 @@ ApplicationWindow {
         onOpenFolderRequested: openFolderDialog.open()
         onOpenUrlRequested: openUrlDialog.open()
         onOpenSubtitleRequested: openSubtitleDialog.open()
+        onOpenOnlineSubtitlesRequested: {
+            if (root.mpvController.hasMedia) {
+                subtitleSearchDialog.openForCurrentMedia()
+            }
+        }
+        onOpenPreferencesRequested: preferencesDialog.openOnTab(0)
         onTogglePlaylistRequested: {
             root.playlistOpen = !root.playlistOpen
             if (root.playlistOpen) {

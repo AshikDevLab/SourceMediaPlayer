@@ -174,6 +174,29 @@ void setMpvOption(mpv_handle *handle, const char *name, const char *value)
     }
 }
 
+QString collectUserMpvScripts()
+{
+    const QString configBase = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+    if (configBase.isEmpty()) {
+        return {};
+    }
+    const QDir scriptsDir(configBase + QStringLiteral("/scripts"));
+    if (!scriptsDir.exists()) {
+        return {};
+    }
+
+    const QFileInfoList entries = scriptsDir.entryInfoList(
+        {QStringLiteral("*.lua"), QStringLiteral("*.js")},
+        QDir::Files | QDir::Readable,
+        QDir::Name);
+    QStringList paths;
+    paths.reserve(entries.size());
+    for (const QFileInfo &info : entries) {
+        paths.append(info.absoluteFilePath());
+    }
+    return paths.join(QDir::listSeparator());
+}
+
 void observeMpvProp(mpv_handle *handle, const char *name, mpv_format format, std::uint64_t id)
 {
     if (handle != nullptr) {
@@ -195,6 +218,7 @@ MpvController::MpvController(QObject *parent)
     }
 
     setMpvOption(m_mpv.get(), "vo", "libmpv");
+    setMpvOption(m_mpv.get(), "config", "no");
     setMpvOption(m_mpv.get(), "hwdec", "auto-safe");
     setMpvOption(m_mpv.get(), "keep-open", "yes");
     setMpvOption(m_mpv.get(), "gapless-audio", "yes");
@@ -206,6 +230,12 @@ MpvController::MpvController(QObject *parent)
     setMpvOption(m_mpv.get(), "ytdl", "yes");
     setMpvOption(m_mpv.get(), "terminal", "no");
     setMpvOption(m_mpv.get(), "msg-level", "all=warn");
+
+    const QString userScripts = collectUserMpvScripts();
+    if (!userScripts.isEmpty()) {
+        const QByteArray scriptsUtf8 = userScripts.toUtf8();
+        setMpvOption(m_mpv.get(), "scripts", scriptsUtf8.constData());
+    }
 
     if (mpv_initialize(m_mpv.get()) < 0) {
         qWarning("SourceMediaPlayer: failed to initialize mpv_handle");
@@ -882,16 +912,53 @@ void MpvController::setShaderPreset(const QString &preset)
         ? preset
         : QStringLiteral("none");
 
-    if (m_shaderPreset == cleaned) {
+    if (m_shaderPreset == cleaned && m_customShaderPath.isEmpty()) {
         return;
     }
     m_shaderPreset = cleaned;
+    m_customShaderPath.clear();
 
     if (m_mpv) {
         const QString shaderPath = cleaned == QLatin1String("none")
             ? QString{}
             : materializeShader(cleaned);
         const QByteArray utf8 = shaderPath.toUtf8();
+        const char *raw = utf8.constData();
+        mpv_set_property_async(m_mpv.get(), 0, "glsl-shaders", MPV_FORMAT_STRING, &raw);
+    }
+
+    emit videoStudioChanged();
+}
+
+void MpvController::setCustomShaderPath(const QString &path)
+{
+    const QString trimmed = path.trimmed();
+    if (trimmed.isEmpty()) {
+        setShaderPreset(QStringLiteral("none"));
+        return;
+    }
+
+    QString resolved = trimmed;
+    const QUrl url(trimmed);
+    if (url.isLocalFile()) {
+        resolved = url.toLocalFile();
+    }
+
+    const QFileInfo info(resolved);
+    if (!info.exists() || !info.isFile() || !info.isReadable()) {
+        return;
+    }
+
+    const QString absPath = info.absoluteFilePath();
+    if (m_shaderPreset == QLatin1String("custom") && m_customShaderPath == absPath) {
+        return;
+    }
+
+    m_shaderPreset = QStringLiteral("custom");
+    m_customShaderPath = absPath;
+
+    if (m_mpv) {
+        const QByteArray utf8 = absPath.toUtf8();
         const char *raw = utf8.constData();
         mpv_set_property_async(m_mpv.get(), 0, "glsl-shaders", MPV_FORMAT_STRING, &raw);
     }
@@ -913,6 +980,7 @@ void MpvController::resetVideoStudio()
     m_flipVertical = false;
     m_deband = false;
     m_shaderPreset = QStringLiteral("none");
+    m_customShaderPath.clear();
 
     if (m_mpv) {
         setIntProp("brightness", 0);

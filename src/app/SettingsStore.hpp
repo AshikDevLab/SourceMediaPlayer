@@ -22,6 +22,8 @@ class SettingsStore : public QObject {
 
     Q_PROPERTY(int windowWidth READ windowWidth NOTIFY windowGeometryChanged)
     Q_PROPERTY(int windowHeight READ windowHeight NOTIFY windowGeometryChanged)
+    Q_PROPERTY(QString openSubtitlesApiKey READ openSubtitlesApiKey WRITE setOpenSubtitlesApiKey NOTIFY openSubtitlesApiKeyChanged)
+    Q_PROPERTY(QString scriptsDir READ scriptsDir CONSTANT)
 
 public:
     explicit SettingsStore(const QString &iniPath = {}, QObject *parent = nullptr);
@@ -41,19 +43,25 @@ public:
     [[nodiscard]] bool loudnessNorm() const noexcept { return m_loudnessNorm; }
     [[nodiscard]] QString replayGainMode() const { return m_replayGainMode; }
     [[nodiscard]] QString shaderPreset() const { return m_shaderPreset; }
+    [[nodiscard]] QString customShaderPath() const { return m_customShaderPath; }
     [[nodiscard]] bool deband() const noexcept { return m_deband; }
     [[nodiscard]] double subScale() const noexcept { return m_subScale; }
     [[nodiscard]] int subPos() const noexcept { return m_subPos; }
     [[nodiscard]] int windowWidth() const noexcept { return m_windowWidth; }
     [[nodiscard]] int windowHeight() const noexcept { return m_windowHeight; }
+    [[nodiscard]] QString openSubtitlesApiKey() const { return m_openSubtitlesApiKey; }
+    [[nodiscard]] QString scriptsDir() const;
 
     void applyTo(MpvController &mpv, PlaylistModel &playlist) const;
     void bindTo(MpvController &mpv, PlaylistModel &playlist);
 
     Q_INVOKABLE void saveWindowSize(int width, int height);
+    Q_INVOKABLE void setOpenSubtitlesApiKey(const QString &apiKey);
+    Q_INVOKABLE void openScriptsFolder() const;
 
 signals:
     void windowGeometryChanged();
+    void openSubtitlesApiKeyChanged();
 
 private:
     void load();
@@ -72,12 +80,14 @@ private:
     bool m_loudnessNorm = false;
     QString m_replayGainMode = QStringLiteral("no");
     QString m_shaderPreset = QStringLiteral("none");
+    QString m_customShaderPath;
     bool m_deband = false;
     double m_subScale = 1.0;
     int m_subPos = 100;
 
     int m_windowWidth = 1280;
     int m_windowHeight = 720;
+    QString m_openSubtitlesApiKey;
 };
 
 } // namespace smp

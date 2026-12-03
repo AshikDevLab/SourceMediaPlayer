@@ -34,6 +34,8 @@ Item {
     signal openFolderRequested()
     signal openUrlRequested()
     signal openSubtitleRequested()
+    signal openOnlineSubtitlesRequested()
+    signal openPreferencesRequested()
     signal togglePlaylistRequested()
     signal toggleStudioRequested()
     signal toggleStatsRequested()
@@ -605,6 +607,15 @@ Item {
                                         hud.openSubtitleRequested()
                                     }
                                 }
+
+                                MenuOptionItem {
+                                    Layout.fillWidth: true
+                                    text: "Search Online Subtitles…"
+                                    onClicked: {
+                                        subPopup.close()
+                                        hud.openOnlineSubtitlesRequested()
+                                    }
+                                }
                             }
                         }
                     }
@@ -824,6 +835,33 @@ Item {
                                     onClicked: {
                                         openPopup.close()
                                         hud.openClipTrimmerRequested()
+                                    }
+                                }
+
+                                MenuOptionItem {
+                                    Layout.fillWidth: true
+                                    enabled: hud.mpvController.hasMedia
+                                    text: "Online Subtitles… (Ctrl+Shift+S)"
+                                    onClicked: {
+                                        openPopup.close()
+                                        hud.openOnlineSubtitlesRequested()
+                                    }
+                                }
+
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    Layout.topMargin: 2
+                                    Layout.bottomMargin: 2
+                                    height: 1
+                                    color: Theme.borderSubtle
+                                }
+
+                                MenuOptionItem {
+                                    Layout.fillWidth: true
+                                    text: "Preferences & Hotkeys… (Ctrl+,)"
+                                    onClicked: {
+                                        openPopup.close()
+                                        hud.openPreferencesRequested()
                                     }
                                 }
                             }

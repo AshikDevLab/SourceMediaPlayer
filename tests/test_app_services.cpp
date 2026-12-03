@@ -1,3 +1,4 @@
+#include "app/HotkeyStore.hpp"
 #include "app/MprisController.hpp"
 #include "app/SettingsStore.hpp"
 #include "app/SingleInstanceGuard.hpp"
@@ -5,6 +6,7 @@
 #include "library/PlaylistModel.hpp"
 
 #include <QCoreApplication>
+#include <QFile>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -122,6 +124,74 @@ private slots:
         mpv.setSpeed(1.25);
         playlist.setShuffle(true);
         QVERIFY(mpris.serviceName().isEmpty() == !mpris.isActive());
+    }
+
+    void hotkeyStorePersistenceAndConflictCheck()
+    {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QString iniPath = tempDir.path() + QStringLiteral("/hotkeys.ini");
+
+        {
+            smp::HotkeyStore store(iniPath);
+            QCOMPARE(store.sequenceFor(QStringLiteral("playPause")), QStringLiteral("Space"));
+            QCOMPARE(store.formatKeyEvent(Qt::Key_Control, Qt::ControlModifier), QString{});
+            QCOMPARE(store.formatKeyEvent(Qt::Key_K, Qt::ControlModifier), QStringLiteral("Ctrl+K"));
+
+            // Conflict against existing "fullscreen" ("F")
+            const QString conflictErr = store.setBinding(QStringLiteral("playPause"), QStringLiteral("F"));
+            QVERIFY(!conflictErr.isEmpty());
+            QCOMPARE(store.sequenceFor(QStringLiteral("playPause")), QStringLiteral("Space"));
+
+            // Invalid sequence rejected
+            QVERIFY(!store.setBinding(QStringLiteral("playPause"), QString{}).isEmpty());
+
+            // Valid rebind persists
+            QCOMPARE(store.setBinding(QStringLiteral("playPause"), QStringLiteral("Ctrl+K")), QString{});
+            QCOMPARE(store.sequenceFor(QStringLiteral("playPause")), QStringLiteral("Ctrl+K"));
+        }
+
+        {
+            smp::HotkeyStore reloaded(iniPath);
+            QCOMPARE(reloaded.sequenceFor(QStringLiteral("playPause")), QStringLiteral("Ctrl+K"));
+            reloaded.resetDefaults();
+            QCOMPARE(reloaded.sequenceFor(QStringLiteral("playPause")), QStringLiteral("Space"));
+        }
+    }
+
+    void settingsCustomShaderAndApiKeyRoundTrip()
+    {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QString iniPath = tempDir.path() + QStringLiteral("/settings.ini");
+        const QString shaderPath = tempDir.path() + QStringLiteral("/custom.glsl");
+
+        QFile shaderFile(shaderPath);
+        QVERIFY(shaderFile.open(QIODevice::WriteOnly));
+        shaderFile.write("//!HOOK MAIN\nvec4 hook() { return HOOKED_tex(HOOKED_pos); }\n");
+        shaderFile.close();
+
+        {
+            smp::SettingsStore store(iniPath);
+            smp::MpvController mpv;
+            smp::PlaylistModel playlist;
+            store.applyTo(mpv, playlist);
+            store.bindTo(mpv, playlist);
+
+            store.setOpenSubtitlesApiKey(QStringLiteral("test-api-key-123"));
+            mpv.setCustomShaderPath(shaderPath);
+        }
+
+        {
+            smp::SettingsStore reloaded(iniPath);
+            smp::MpvController freshMpv;
+            smp::PlaylistModel freshPlaylist;
+            reloaded.applyTo(freshMpv, freshPlaylist);
+
+            QCOMPARE(reloaded.openSubtitlesApiKey(), QStringLiteral("test-api-key-123"));
+            QCOMPARE(freshMpv.shaderPreset(), QStringLiteral("custom"));
+            QCOMPARE(freshMpv.customShaderPath(), shaderPath);
+        }
     }
 };
 

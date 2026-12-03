@@ -1,3 +1,4 @@
+#include "app/HotkeyStore.hpp"
 #include "app/MprisController.hpp"
 #include "app/SettingsStore.hpp"
 #include "app/SingleInstanceGuard.hpp"
@@ -8,6 +9,7 @@
 #include "library/PlaylistModel.hpp"
 #include "media/AlbumArtProvider.hpp"
 #include "media/ClipExporter.hpp"
+#include "media/SubtitleSearchService.hpp"
 #include "media/ThumbnailProvider.hpp"
 
 #include <QCommandLineOption>
@@ -159,6 +161,18 @@ int main(int argc, char *argv[])
         0,
         "SettingsStore",
         QStringLiteral("SettingsStore is owned by the application."));
+    qmlRegisterUncreatableType<smp::HotkeyStore>(
+        "SourceMediaPlayer",
+        1,
+        0,
+        "HotkeyStore",
+        QStringLiteral("HotkeyStore is owned by the application."));
+    qmlRegisterUncreatableType<smp::SubtitleSearchService>(
+        "SourceMediaPlayer",
+        1,
+        0,
+        "SubtitleSearchService",
+        QStringLiteral("SubtitleSearchService is owned by the application."));
 
     // Declare controllers before engine so QML/VideoSurface/mpv_render_context
     // and adaptors unwind before MpvController tears down mpv_handle.
@@ -169,7 +183,9 @@ int main(int argc, char *argv[])
     smp::HistoryStore historyStore(dbPath);
     smp::WindowController windowController;
     smp::ClipExporter clipExporter;
+    smp::SubtitleSearchService subtitleSearchService;
     smp::SettingsStore settingsStore;
+    smp::HotkeyStore hotkeyStore;
     settingsStore.applyTo(mpvController, playlistModel);
     settingsStore.bindTo(mpvController, playlistModel);
     smp::MprisController mprisController(&mpvController, &playlistModel);
@@ -189,7 +205,9 @@ int main(int argc, char *argv[])
         {QStringLiteral("historyStore"), QVariant::fromValue(&historyStore)},
         {QStringLiteral("windowController"), QVariant::fromValue(&windowController)},
         {QStringLiteral("clipExporter"), QVariant::fromValue(&clipExporter)},
-        {QStringLiteral("settingsStore"), QVariant::fromValue(&settingsStore)}
+        {QStringLiteral("settingsStore"), QVariant::fromValue(&settingsStore)},
+        {QStringLiteral("hotkeyStore"), QVariant::fromValue(&hotkeyStore)},
+        {QStringLiteral("subtitleSearchService"), QVariant::fromValue(&subtitleSearchService)}
     });
 
     QObject::connect(

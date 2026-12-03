@@ -13,6 +13,7 @@ Rectangle {
     readonly property bool interacting: drawerHover.hovered
 
     signal openSubtitleRequested()
+    signal openCustomShaderRequested()
     signal closeRequested()
 
     width: Math.min(368, parent ? parent.width - Theme.spaceLg * 2 : 368)
@@ -262,6 +263,26 @@ Rectangle {
                                 selected: drawer.mpvController.shaderPreset === modelData.id
                                 onClicked: drawer.mpvController.setShaderPreset(modelData.id)
                             }
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        PillOption {
+                            Layout.fillWidth: true
+                            selected: drawer.mpvController.shaderPreset === "custom"
+                            text: drawer.mpvController.customShaderPath.length > 0
+                                  ? ("Custom: " + drawer.mpvController.customShaderPath.split("/").pop())
+                                  : "Load Custom .glsl…"
+                            onClicked: drawer.openCustomShaderRequested()
+                        }
+
+                        PillOption {
+                            visible: drawer.mpvController.shaderPreset === "custom"
+                            text: "Clear"
+                            onClicked: drawer.mpvController.setShaderPreset("none")
                         }
                     }
                 }

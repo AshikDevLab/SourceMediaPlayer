@@ -380,3 +380,47 @@ A living engineering study guide grounded directly in the **SourceMediaPlayer** 
 - **Relevant Files & Concepts**:
   - [`src/app/SettingsStore.hpp`](../src/app/SettingsStore.hpp), [`src/app/SettingsStore.cpp`](../src/app/SettingsStore.cpp), [`resources/desktop/org.aisdevlab.SourceMediaPlayer.desktop`](../resources/desktop/org.aisdevlab.SourceMediaPlayer.desktop), [`CMakeLists.txt`](../CMakeLists.txt)
   - Concepts: Apply-before-bind persistence, `GNUInstallDirs`, Freedesktop `.desktop` + AppStream MetaInfo, `CPack`.
+
+---
+
+## Milestone 3C — Custom Hotkeys, User Scripts/Shaders, Online Subtitles & Daily-Driver UX
+
+### 25. How does `HotkeyStore` prevent modal dialog input interference and ensure portable keybinding persistence?
+
+- **Concise Answer (20–30s)**:
+  > `HotkeyStore` stores action-to-shortcut mappings in `settings.ini` normalized with `QKeySequence::PortableText`, enforces single-stroke sequences, and rejects collisions across all 21 actions before saving. During live key capture in `PreferencesDialog`, C++ `formatKeyEvent()` ignores standalone modifier keys via Qt's own `QKeySequence` encoder, while QML disables global `Shortcut`s via `enabled: !root.modalOpen` whenever a dialog is open so typing never triggers playback actions underneath.
+
+- **Deep-Dive & Trade-offs**:
+  - **Custom JS key-string tables vs. C++ `QKeySequence` encoder (chosen)**: JS tables routinely break on punctuation (`Ctrl+,`), navigation keys (`PgUp`, `Tab`), and non-US keyboard layouts; delegating encoding and validation to `QKeySequence` ensures QML `Shortcut.sequence` always parses identically.
+
+- **Relevant Files & Concepts**:
+  - [`src/app/HotkeyStore.hpp`](../src/app/HotkeyStore.hpp), [`src/app/HotkeyStore.cpp`](../src/app/HotkeyStore.cpp), [`qml/overlays/PreferencesDialog.qml`](../qml/overlays/PreferencesDialog.qml), [`qml/Main.qml`](../qml/Main.qml)
+  - Concepts: `QKeySequence::PortableText`, conflict detection, modal shortcut gating (`enabled: !root.modalOpen`).
+
+---
+
+### 26. How does SourceMediaPlayer load custom `mpv` Lua scripts safely without breaking embedded `libmpv` video rendering?
+
+- **Concise Answer (20–30s)**:
+  > A common pitfall when exposing user `mpv` extensibility is setting `config=yes`, which lets a user's standalone `~/.config/mpv/mpv.conf` override `vo=gpu` or `wid` and break Qt's `vo=libmpv` FBO pipeline. Instead, we keep `config=no`, isolate user plugins inside `<AppConfigLocation>/scripts/`, and pass discovered `.lua`/`.js` paths explicitly through `mpv`'s `scripts` option—giving clean script extensibility with zero renderer conflicts.
+
+- **Deep-Dive & Trade-offs**:
+  - Alongside Lua/JS scripting, `MpvController::setCustomShaderPath()` accepts any external `.glsl` / `.hook` shader (such as Anime4K or FSRCNNX) and persists it in `SettingsStore` across restarts.
+
+- **Relevant Files & Concepts**:
+  - [`src/engine/MpvController.cpp`](../src/engine/MpvController.cpp), [`src/app/SettingsStore.cpp`](../src/app/SettingsStore.cpp), [`qml/panels/StudioDrawer.qml`](../qml/panels/StudioDrawer.qml)
+  - Concepts: `mpv` `config=no` isolation, `scripts` path list, external GLSL shader persistence.
+
+---
+
+### 27. How is Online Subtitle Lookup designed so network I/O stays off the UI thread and cleanly testable?
+
+- **Concise Answer (20–30s)**:
+  > `SubtitleSearchService` separates pure static normalization/JSON parsing (`cleanMediaQuery()`, `parseSearchResponse()`, `parseDownloadLink()`) from async `QNetworkAccessManager` REST v1 calls against OpenSubtitles. Searching and downloading run asynchronously on Qt's network event loop, save downloaded `.srt`/`.ass` files to `<CacheLocation>/subtitles/`, and auto-load them directly via `MpvController::addSubtitleFile()`—while keeping parsing 100% unit-testable offline in `test_subtitle_search`.
+
+- **Deep-Dive & Trade-offs**:
+  - Tracking `QPointer<QNetworkReply> m_activeReply` ensures any rapid re-search or dialog close cleanly aborts inflight requests without dangling signal callbacks or memory leaks.
+
+- **Relevant Files & Concepts**:
+  - [`src/media/SubtitleSearchService.hpp`](../src/media/SubtitleSearchService.hpp), [`src/media/SubtitleSearchService.cpp`](../src/media/SubtitleSearchService.cpp), [`qml/overlays/SubtitleSearchDialog.qml`](../qml/overlays/SubtitleSearchDialog.qml), [`tests/test_subtitle_search.cpp`](../tests/test_subtitle_search.cpp)
+  - Concepts: Async `QNetworkAccessManager`, `QPointer` inflight cancellation, pure-parser unit testability.

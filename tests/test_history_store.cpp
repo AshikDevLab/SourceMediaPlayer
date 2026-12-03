@@ -47,6 +47,23 @@ private slots:
         QCOMPARE(recent.size(), 1);
         QCOMPARE(recent.first().toMap().value(QStringLiteral("title")).toString(),
                  QStringLiteral("Episode 01"));
+        QCOMPARE(recent.first().toMap().value(QStringLiteral("formattedPosition")).toString(),
+                 QStringLiteral("10:15"));
+        QCOMPARE(recent.first().toMap().value(QStringLiteral("formattedDuration")).toString(),
+                 QStringLiteral("21:40"));
+
+        QSignalSpy histSpy(&reopened, &smp::HistoryStore::historyChanged);
+        reopened.saveProgress(QStringLiteral("/media/Episode 02.mkv"), QStringLiteral("Episode 02"), 90.0, 1200.0);
+        QCOMPARE(histSpy.count(), 1);
+        QCOMPARE(reopened.recentHistory(10).size(), 2);
+
+        QVERIFY(reopened.removeHistoryEntry(QStringLiteral("/media/Episode 01.mkv")));
+        QCOMPARE(histSpy.count(), 2);
+        QCOMPARE(reopened.recentHistory(10).size(), 1);
+
+        reopened.clearHistory();
+        QCOMPARE(histSpy.count(), 3);
+        QCOMPARE(reopened.recentHistory(10).size(), 0);
     }
 
     void bookmarksCrudAndOrdering()

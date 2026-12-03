@@ -59,6 +59,7 @@ class MpvController : public QObject {
     Q_PROPERTY(bool flipVertical READ flipVertical WRITE setFlipVertical NOTIFY videoStudioChanged)
     Q_PROPERTY(bool deband READ deband WRITE setDeband NOTIFY videoStudioChanged)
     Q_PROPERTY(QString shaderPreset READ shaderPreset WRITE setShaderPreset NOTIFY videoStudioChanged)
+    Q_PROPERTY(QString customShaderPath READ customShaderPath NOTIFY videoStudioChanged)
 
     // Audio Studio
     Q_PROPERTY(QVariantList eqBands READ eqBands NOTIFY audioStudioChanged)
@@ -124,6 +125,7 @@ public:
     [[nodiscard]] bool flipVertical() const noexcept { return m_flipVertical; }
     [[nodiscard]] bool deband() const noexcept { return m_deband; }
     [[nodiscard]] QString shaderPreset() const { return m_shaderPreset; }
+    [[nodiscard]] QString customShaderPath() const { return m_customShaderPath; }
 
     // Audio Studio getters
     [[nodiscard]] QVariantList eqBands() const;
@@ -187,6 +189,7 @@ public:
     Q_INVOKABLE void setFlipVertical(bool flip);
     Q_INVOKABLE void setDeband(bool enabled);
     Q_INVOKABLE void setShaderPreset(const QString &preset);
+    Q_INVOKABLE void setCustomShaderPath(const QString &path);
     Q_INVOKABLE void resetVideoStudio();
 
     // Audio Studio controls
@@ -320,6 +323,7 @@ private:
     bool m_flipVertical = false;
     bool m_deband = false;
     QString m_shaderPreset = QStringLiteral("none");
+    QString m_customShaderPath;
 
     // Audio Studio state
     std::array<double, FilterBuilder::kEqBandCount> m_eqBands{};

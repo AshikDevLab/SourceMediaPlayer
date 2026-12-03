@@ -3,11 +3,13 @@
 #include "engine/MpvController.hpp"
 #include "library/PlaylistModel.hpp"
 
+#include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QStringList>
+#include <QUrl>
 #include <QVariantList>
 
 #include <algorithm>
@@ -51,7 +53,9 @@ QString normalizeReplayGain(const QString &mode)
 QString normalizeShaderPreset(const QString &preset)
 {
     const QString cleaned = preset.trimmed().toLower();
-    if (cleaned == QLatin1String("cinema_sharpen") || cleaned == QLatin1String("vivid_detail")) {
+    if (cleaned == QLatin1String("cinema_sharpen")
+        || cleaned == QLatin1String("vivid_detail")
+        || cleaned == QLatin1String("custom")) {
         return cleaned;
     }
     return QStringLiteral("none");
@@ -105,6 +109,7 @@ void SettingsStore::load()
         settings.value(QStringLiteral("studio/replayGainMode"), QStringLiteral("no")).toString());
     m_shaderPreset = normalizeShaderPreset(
         settings.value(QStringLiteral("studio/shaderPreset"), QStringLiteral("none")).toString());
+    m_customShaderPath = settings.value(QStringLiteral("studio/customShaderPath")).toString().trimmed();
     m_deband = settings.value(QStringLiteral("studio/deband"), false).toBool();
 
     const double rawSubScale = settings.value(QStringLiteral("studio/subScale"), 1.0).toDouble(&ok);
@@ -113,6 +118,7 @@ void SettingsStore::load()
 
     m_windowWidth = std::clamp(settings.value(QStringLiteral("window/width"), 1280).toInt(), 640, 7680);
     m_windowHeight = std::clamp(settings.value(QStringLiteral("window/height"), 720).toInt(), 360, 4320);
+    m_openSubtitlesApiKey = settings.value(QStringLiteral("subtitles/openSubtitlesApiKey")).toString().trimmed();
 }
 
 void SettingsStore::save()
@@ -136,12 +142,14 @@ void SettingsStore::save()
     settings.setValue(QStringLiteral("studio/loudnessNorm"), m_loudnessNorm);
     settings.setValue(QStringLiteral("studio/replayGainMode"), m_replayGainMode);
     settings.setValue(QStringLiteral("studio/shaderPreset"), m_shaderPreset);
+    settings.setValue(QStringLiteral("studio/customShaderPath"), m_customShaderPath);
     settings.setValue(QStringLiteral("studio/deband"), m_deband);
     settings.setValue(QStringLiteral("studio/subScale"), m_subScale);
     settings.setValue(QStringLiteral("studio/subPos"), m_subPos);
 
     settings.setValue(QStringLiteral("window/width"), m_windowWidth);
     settings.setValue(QStringLiteral("window/height"), m_windowHeight);
+    settings.setValue(QStringLiteral("subtitles/openSubtitlesApiKey"), m_openSubtitlesApiKey);
     settings.sync();
 }
 
@@ -161,7 +169,11 @@ void SettingsStore::applyTo(MpvController &mpv, PlaylistModel &playlist) const
 
     mpv.setLoudnessNorm(m_loudnessNorm);
     mpv.setReplayGainMode(m_replayGainMode);
-    mpv.setShaderPreset(m_shaderPreset);
+    if (m_shaderPreset == QLatin1String("custom") && QFileInfo::exists(m_customShaderPath)) {
+        mpv.setCustomShaderPath(m_customShaderPath);
+    } else if (m_shaderPreset != QLatin1String("custom")) {
+        mpv.setShaderPreset(m_shaderPreset);
+    }
     mpv.setDeband(m_deband);
     mpv.setSubScale(m_subScale);
     mpv.setSubPos(m_subPos);
@@ -186,6 +198,7 @@ void SettingsStore::bindTo(MpvController &mpv, PlaylistModel &playlist)
     });
     connect(&mpv, &MpvController::videoStudioChanged, this, [this, &mpv]() {
         m_shaderPreset = mpv.shaderPreset();
+        m_customShaderPath = mpv.customShaderPath();
         m_deband = mpv.deband();
         save();
     });
@@ -228,6 +241,29 @@ void SettingsStore::saveWindowSize(int width, int height)
     m_windowHeight = clampedH;
     save();
     emit windowGeometryChanged();
+}
+
+QString SettingsStore::scriptsDir() const
+{
+    return QFileInfo(m_filePath).absoluteDir().filePath(QStringLiteral("scripts"));
+}
+
+void SettingsStore::setOpenSubtitlesApiKey(const QString &apiKey)
+{
+    const QString cleaned = apiKey.trimmed();
+    if (m_openSubtitlesApiKey == cleaned) {
+        return;
+    }
+    m_openSubtitlesApiKey = cleaned;
+    save();
+    emit openSubtitlesApiKeyChanged();
+}
+
+void SettingsStore::openScriptsFolder() const
+{
+    const QString dirPath = scriptsDir();
+    QDir().mkpath(dirPath);
+    QDesktopServices::openUrl(QUrl::fromLocalFile(dirPath));
 }
 
 } // namespace smp
