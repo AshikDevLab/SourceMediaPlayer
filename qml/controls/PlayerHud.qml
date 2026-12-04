@@ -16,6 +16,7 @@ Item {
     required property bool miniMode
     required property bool isFullscreen
     required property var currentBookmarks
+    property bool canResumeLast: false
 
     readonly property bool isLocalMedia: hud.mpvController.currentPath.length > 0
         && !hud.mpvController.currentPath.startsWith("http")
@@ -39,7 +40,9 @@ Item {
 
     signal openFileRequested()
     signal openFolderRequested()
+    signal openDiscRequested()
     signal openUrlRequested()
+    signal playOrResumeRequested()
     signal openSubtitleRequested()
     signal openOnlineSubtitlesRequested()
     signal openPreferencesRequested()
@@ -410,9 +413,11 @@ Item {
                         iconSize: hud.miniMode ? 18 : 20
                         circular: true
                         accented: true
-                        enabled: hud.mpvController.hasMedia
-                        toolTipText: "Play / Pause (Space)"
-                        onClicked: hud.mpvController.togglePlayPause()
+                        enabled: hud.mpvController.hasMedia || hud.canResumeLast
+                        toolTipText: (!hud.mpvController.hasMedia && hud.canResumeLast)
+                                     ? "Resume Last Watched (Space)"
+                                     : "Play / Pause (Space)"
+                        onClicked: hud.playOrResumeRequested()
                     }
 
                     IconButton {
@@ -871,6 +876,14 @@ Item {
                                         onClicked: {
                                             openPopup.close()
                                             hud.openFolderRequested()
+                                        }
+                                    }
+                                    MenuOptionItem {
+                                        Layout.fillWidth: true
+                                        text: "Open DVD / Blu-ray Folder…"
+                                        onClicked: {
+                                            openPopup.close()
+                                            hud.openDiscRequested()
                                         }
                                     }
                                     MenuOptionItem {

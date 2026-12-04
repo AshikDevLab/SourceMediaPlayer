@@ -3,8 +3,11 @@
 #include "library/MediaScanner.hpp"
 
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QRandomGenerator>
+#include <QTextStream>
+#include <QUrl>
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
@@ -110,6 +113,12 @@ void PlaylistModel::openFromPath(const QString &source)
     const QFileInfo info(normalized);
     if (info.isDir()) {
         startDirectoryScan(info.absoluteFilePath(), {}, true);
+        return;
+    }
+
+    const QString ext = info.suffix().toLower();
+    if (ext == QLatin1String("m3u") || ext == QLatin1String("m3u8")) {
+        (void)loadM3uFile(info.exists() ? QDir::cleanPath(info.absoluteFilePath()) : normalized);
         return;
     }
 
@@ -233,6 +242,151 @@ bool PlaylistModel::previous()
     }
 
     return false;
+}
+
+QList<PlaylistItem> PlaylistModel::parseM3uContent(const QString &content, const QString &baseDir)
+{
+    QList<PlaylistItem> parsed;
+    QString normalized = content;
+    normalized.replace(QLatin1String("\r\n"), QLatin1String("\n"));
+    normalized.replace(QLatin1Char('\r'), QLatin1Char('\n'));
+
+    QString pendingTitle;
+    const QDir base(baseDir);
+    const QStringList lines = normalized.split(QLatin1Char('\n'));
+    for (const QString &rawLine : lines) {
+        const QString line = rawLine.trimmed();
+        if (line.isEmpty()) {
+            continue;
+        }
+        if (line.startsWith(QLatin1String("#EXTINF:"), Qt::CaseInsensitive)) {
+            const qsizetype commaIdx = line.indexOf(QLatin1Char(','));
+            if (commaIdx >= 0 && commaIdx + 1 < line.size()) {
+                pendingTitle = line.mid(commaIdx + 1).trimmed();
+            }
+            continue;
+        }
+        if (line.startsWith(QLatin1Char('#'))) {
+            continue;
+        }
+
+        QString resolved = line;
+        const bool isNet = MediaScanner::isNetworkUrl(resolved);
+        if (!isNet) {
+            const QUrl url(resolved);
+            if (url.isLocalFile()) {
+                resolved = url.toLocalFile();
+            } else if (!baseDir.isEmpty() && QFileInfo(resolved).isRelative()) {
+                resolved = QDir::cleanPath(base.filePath(resolved));
+            } else {
+                resolved = QDir::cleanPath(resolved);
+            }
+        }
+
+        const QString title = pendingTitle.isEmpty()
+            ? MediaScanner::displayTitleForSource(resolved)
+            : pendingTitle;
+        parsed.append({resolved, title});
+        pendingTitle.clear();
+    }
+
+    return parsed;
+}
+
+bool PlaylistModel::loadM3uFile(const QString &filePath)
+{
+    QString resolved = filePath.trimmed();
+    const QUrl url(resolved);
+    if (url.isLocalFile()) {
+        resolved = url.toLocalFile();
+    }
+
+    QFile file(resolved);
+    if (!file.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+
+    const QString content = QString::fromUtf8(file.readAll());
+    QList<PlaylistItem> parsed = parseM3uContent(content, QFileInfo(resolved).absolutePath());
+    if (parsed.isEmpty()) {
+        return false;
+    }
+
+    ++m_scanGeneration;
+    if (m_scanning) {
+        m_scanning = false;
+        emit scanningChanged();
+    }
+
+    replaceItems(std::move(parsed), 0);
+    emit playRequested(m_items.first().source);
+    return true;
+}
+
+bool PlaylistModel::saveM3uFile(const QString &filePath) const
+{
+    if (m_items.isEmpty()) {
+        return false;
+    }
+
+    QString resolved = filePath.trimmed();
+    const QUrl url(resolved);
+    if (url.isLocalFile()) {
+        resolved = url.toLocalFile();
+    }
+    if (resolved.isEmpty()) {
+        return false;
+    }
+    if (!resolved.endsWith(QLatin1String(".m3u"), Qt::CaseInsensitive)
+        && !resolved.endsWith(QLatin1String(".m3u8"), Qt::CaseInsensitive)) {
+        resolved += QStringLiteral(".m3u");
+    }
+
+    QDir().mkpath(QFileInfo(resolved).absolutePath());
+    QFile file(resolved);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+        return false;
+    }
+
+    QTextStream out(&file);
+    out << "#EXTM3U\n";
+    for (const PlaylistItem &item : m_items) {
+        QString title = item.title;
+        title.replace(QLatin1Char('\n'), QLatin1Char(' '));
+        title.replace(QLatin1Char('\r'), QLatin1Char(' '));
+        out << "#EXTINF:-1," << title << "\n" << item.source << "\n";
+    }
+    out.flush();
+    return file.error() == QFileDevice::NoError;
+}
+
+void PlaylistModel::moveItem(int fromIndex, int toIndex)
+{
+    const int n = static_cast<int>(m_items.size());
+    if (fromIndex < 0 || fromIndex >= n || toIndex < 0 || toIndex >= n || fromIndex == toIndex) {
+        return;
+    }
+
+    const int destRow = (toIndex > fromIndex) ? (toIndex + 1) : toIndex;
+    beginMoveRows(QModelIndex(), fromIndex, fromIndex, QModelIndex(), destRow);
+    m_items.move(fromIndex, toIndex);
+    endMoveRows();
+
+    const int oldCurrent = m_currentIndex;
+    if (m_currentIndex == fromIndex) {
+        m_currentIndex = toIndex;
+    } else if (fromIndex < m_currentIndex && m_currentIndex <= toIndex) {
+        --m_currentIndex;
+    } else if (toIndex <= m_currentIndex && m_currentIndex < fromIndex) {
+        ++m_currentIndex;
+    }
+
+    const int lo = std::min(fromIndex, toIndex);
+    const int hi = std::max(fromIndex, toIndex);
+    emit dataChanged(index(lo, 0), index(hi, 0), {IndexRole, IsCurrentRole});
+    if (m_currentIndex != oldCurrent) {
+        emit currentIndexChanged();
+    }
 }
 
 void PlaylistModel::removeAt(int index)

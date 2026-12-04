@@ -9,6 +9,7 @@ Popup {
     required property HotkeyStore hotkeyStore
     required property SettingsStore settingsStore
     required property MpvController mpvController
+    required property HistoryStore historyStore
 
     signal loadCustomShaderRequested()
 
@@ -92,7 +93,7 @@ Popup {
                 spacing: 3
 
                 Repeater {
-                    model: ["Hotkeys", "Extensions & Shaders", "Online Subtitles"]
+                    model: ["Hotkeys", "Appearance & Mouse", "Extensions & Shaders", "Online Subtitles"]
                     delegate: Button {
                         required property string modelData
                         required property int index
@@ -266,7 +267,192 @@ Popup {
                 }
             }
 
-            // ================= TAB 1: EXTENSIONS & SHADERS =================
+            // ================= TAB 1: APPEARANCE & MOUSE =================
+            ColumnLayout {
+                spacing: Theme.spaceMd
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: accentCol.implicitHeight + Theme.spaceLg
+                    radius: Theme.radiusControl
+                    color: "#12FFFFFF"
+                    border.color: Theme.borderSubtle
+                    border.width: 1
+
+                    ColumnLayout {
+                        id: accentCol
+                        anchors.fill: parent
+                        anchors.margins: Theme.spaceMd
+                        spacing: Theme.spaceSm
+
+                        Label {
+                            text: "Control Theme Accent"
+                            color: Theme.textPrimary
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
+                        }
+
+                        Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            text: "Choose the signature highlight color for playback controls, seekbar, and active pills."
+                            color: Theme.textSecondary
+                            font.pixelSize: 12
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            Repeater {
+                                model: [
+                                    { id: "blue", label: "Blue", hex: "#3B82F6" },
+                                    { id: "amber", label: "Amber", hex: "#F59E0B" },
+                                    { id: "emerald", label: "Emerald", hex: "#10B981" },
+                                    { id: "crimson", label: "Crimson", hex: "#EF4444" },
+                                    { id: "violet", label: "Violet", hex: "#8B5CF6" }
+                                ]
+                                delegate: Button {
+                                    id: accentBtn
+                                    required property var modelData
+                                    readonly property bool isSelected: dialog.settingsStore.themeAccent === modelData.id
+
+                                    Layout.fillWidth: true
+                                    implicitHeight: 34
+                                    focusPolicy: Qt.NoFocus
+                                    onClicked: dialog.settingsStore.setThemeAccent(modelData.id)
+
+                                    contentItem: RowLayout {
+                                        spacing: 6
+                                        Item { Layout.fillWidth: true }
+                                        Rectangle {
+                                            width: 10
+                                            height: 10
+                                            radius: 5
+                                            color: accentBtn.modelData.hex
+                                        }
+                                        Label {
+                                            text: accentBtn.modelData.label
+                                            color: accentBtn.isSelected ? "#FFFFFF" : Theme.textSecondary
+                                            font.pixelSize: 11
+                                            font.weight: accentBtn.isSelected ? Font.DemiBold : Font.Normal
+                                        }
+                                        Item { Layout.fillWidth: true }
+                                    }
+
+                                    background: Rectangle {
+                                        radius: 8
+                                        color: accentBtn.isSelected
+                                               ? Theme.activePill
+                                               : (accentBtn.hovered ? Theme.ghostHover : "#18FFFFFF")
+                                        border.color: accentBtn.isSelected ? Theme.accent : Theme.borderSubtle
+                                        border.width: 1
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: mouseCol.implicitHeight + Theme.spaceLg
+                    radius: Theme.radiusControl
+                    color: "#12FFFFFF"
+                    border.color: Theme.borderSubtle
+                    border.width: 1
+
+                    ColumnLayout {
+                        id: mouseCol
+                        anchors.fill: parent
+                        anchors.margins: Theme.spaceMd
+                        spacing: Theme.spaceSm
+
+                        Label {
+                            text: "Mouse Wheel Action on Video"
+                            color: Theme.textPrimary
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            Repeater {
+                                model: [
+                                    { id: "volume", label: "Volume ±5%" },
+                                    { id: "seek", label: "Seek ±5s" },
+                                    { id: "none", label: "Disabled" }
+                                ]
+                                delegate: HudButton {
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    active: dialog.settingsStore.wheelAction === modelData.id
+                                    text: modelData.label
+                                    onClicked: dialog.settingsStore.setWheelAction(modelData.id)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: historyCol.implicitHeight + Theme.spaceLg
+                    radius: Theme.radiusControl
+                    color: "#12FFFFFF"
+                    border.color: Theme.borderSubtle
+                    border.width: 1
+
+                    ColumnLayout {
+                        id: historyCol
+                        anchors.fill: parent
+                        anchors.margins: Theme.spaceMd
+                        spacing: Theme.spaceSm
+
+                        Label {
+                            text: "Watch History & Resume"
+                            color: Theme.textPrimary
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Theme.spaceSm
+
+                            Label {
+                                Layout.fillWidth: true
+                                wrapMode: Text.WordWrap
+                                text: "Wipe all saved playback timestamps and bookmarks."
+                                color: Theme.textSecondary
+                                font.pixelSize: 12
+                            }
+
+                            HudButton {
+                                text: "Clear Watch History"
+                                onClicked: {
+                                    dialog.historyStore.clearHistory()
+                                    dialog.statusError = false
+                                    dialog.statusMessage = "Watch history and resume positions cleared."
+                                }
+                            }
+                        }
+
+                        Label {
+                            visible: dialog.statusMessage.length > 0 && dialog.activeTab === 1
+                            text: dialog.statusMessage
+                            color: Theme.badgeEmerald
+                            font.pixelSize: 11
+                        }
+                    }
+                }
+
+                Item { Layout.fillHeight: true }
+            }
+
+            // ================= TAB 2: EXTENSIONS & SHADERS =================
             ColumnLayout {
                 spacing: Theme.spaceMd
 
@@ -372,7 +558,7 @@ Popup {
                 Item { Layout.fillHeight: true }
             }
 
-            // ================= TAB 2: ONLINE SUBTITLES =================
+            // ================= TAB 3: ONLINE SUBTITLES =================
             ColumnLayout {
                 spacing: Theme.spaceMd
 
@@ -429,7 +615,7 @@ Popup {
                 }
 
                 Label {
-                    visible: dialog.statusMessage.length > 0 && dialog.activeTab === 2
+                    visible: dialog.statusMessage.length > 0 && dialog.activeTab === 3
                     text: dialog.statusMessage
                     color: Theme.badgeEmerald
                     font.pixelSize: 11

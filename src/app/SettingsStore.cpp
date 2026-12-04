@@ -73,6 +73,47 @@ QString normalizeToneMapping(const QString &mode)
     return QStringLiteral("auto");
 }
 
+QString normalizeHwdecMode(const QString &mode)
+{
+    const QString cleaned = mode.trimmed().toLower();
+    if (cleaned == QLatin1String("auto-copy") || cleaned == QLatin1String("no")) {
+        return cleaned;
+    }
+    return QStringLiteral("auto-safe");
+}
+
+QString normalizeAudioChannels(const QString &channels)
+{
+    const QString cleaned = channels.trimmed().toLower();
+    if (cleaned == QLatin1String("stereo")
+        || cleaned == QLatin1String("5.1")
+        || cleaned == QLatin1String("7.1")) {
+        return cleaned;
+    }
+    return QStringLiteral("auto");
+}
+
+QString normalizeThemeAccent(const QString &accent)
+{
+    const QString cleaned = accent.trimmed().toLower();
+    if (cleaned == QLatin1String("amber")
+        || cleaned == QLatin1String("emerald")
+        || cleaned == QLatin1String("crimson")
+        || cleaned == QLatin1String("violet")) {
+        return cleaned;
+    }
+    return QStringLiteral("blue");
+}
+
+QString normalizeWheelAction(const QString &action)
+{
+    const QString cleaned = action.trimmed().toLower();
+    if (cleaned == QLatin1String("seek") || cleaned == QLatin1String("none")) {
+        return cleaned;
+    }
+    return QStringLiteral("volume");
+}
+
 QString normalizeHexColor(const QString &color)
 {
     const QColor parsed(color.trimmed());
@@ -125,6 +166,9 @@ void SettingsStore::load()
     m_loudnessNorm = settings.value(QStringLiteral("studio/loudnessNorm"), false).toBool();
     m_replayGainMode = normalizeReplayGain(
         settings.value(QStringLiteral("studio/replayGainMode"), QStringLiteral("no")).toString());
+    m_audioChannels = normalizeAudioChannels(
+        settings.value(QStringLiteral("studio/audioChannels"), QStringLiteral("auto")).toString());
+    m_audioPassthrough = settings.value(QStringLiteral("studio/audioPassthrough"), false).toBool();
     m_audioDevice = settings.value(QStringLiteral("studio/audioDevice"), QStringLiteral("auto")).toString().trimmed();
     if (m_audioDevice.isEmpty()) {
         m_audioDevice = QStringLiteral("auto");
@@ -136,6 +180,8 @@ void SettingsStore::load()
     m_deinterlace = settings.value(QStringLiteral("studio/deinterlace"), false).toBool();
     m_toneMapping = normalizeToneMapping(
         settings.value(QStringLiteral("studio/toneMapping"), QStringLiteral("auto")).toString());
+    m_hwdecMode = normalizeHwdecMode(
+        settings.value(QStringLiteral("studio/hwdecMode"), QStringLiteral("auto-safe")).toString());
 
     const double rawSubScale = settings.value(QStringLiteral("studio/subScale"), 1.0).toDouble(&ok);
     m_subScale = ok ? clampFinite(rawSubScale, 0.4, 2.5, 1.0) : 1.0;
@@ -151,6 +197,10 @@ void SettingsStore::load()
     m_windowWidth = std::clamp(settings.value(QStringLiteral("window/width"), 1280).toInt(), 640, 7680);
     m_windowHeight = std::clamp(settings.value(QStringLiteral("window/height"), 720).toInt(), 360, 4320);
     m_openSubtitlesApiKey = settings.value(QStringLiteral("subtitles/openSubtitlesApiKey")).toString().trimmed();
+    m_themeAccent = normalizeThemeAccent(
+        settings.value(QStringLiteral("ui/themeAccent"), QStringLiteral("blue")).toString());
+    m_wheelAction = normalizeWheelAction(
+        settings.value(QStringLiteral("ui/wheelAction"), QStringLiteral("volume")).toString());
 }
 
 void SettingsStore::save()
@@ -173,12 +223,15 @@ void SettingsStore::save()
     settings.setValue(QStringLiteral("studio/eqBands"), bandStrings.join(QLatin1Char(',')));
     settings.setValue(QStringLiteral("studio/loudnessNorm"), m_loudnessNorm);
     settings.setValue(QStringLiteral("studio/replayGainMode"), m_replayGainMode);
+    settings.setValue(QStringLiteral("studio/audioChannels"), m_audioChannels);
+    settings.setValue(QStringLiteral("studio/audioPassthrough"), m_audioPassthrough);
     settings.setValue(QStringLiteral("studio/audioDevice"), m_audioDevice);
     settings.setValue(QStringLiteral("studio/shaderPreset"), m_shaderPreset);
     settings.setValue(QStringLiteral("studio/customShaderPath"), m_customShaderPath);
     settings.setValue(QStringLiteral("studio/deband"), m_deband);
     settings.setValue(QStringLiteral("studio/deinterlace"), m_deinterlace);
     settings.setValue(QStringLiteral("studio/toneMapping"), m_toneMapping);
+    settings.setValue(QStringLiteral("studio/hwdecMode"), m_hwdecMode);
     settings.setValue(QStringLiteral("studio/subScale"), m_subScale);
     settings.setValue(QStringLiteral("studio/subPos"), m_subPos);
     settings.setValue(QStringLiteral("studio/subFont"), m_subFont);
@@ -189,6 +242,8 @@ void SettingsStore::save()
     settings.setValue(QStringLiteral("window/width"), m_windowWidth);
     settings.setValue(QStringLiteral("window/height"), m_windowHeight);
     settings.setValue(QStringLiteral("subtitles/openSubtitlesApiKey"), m_openSubtitlesApiKey);
+    settings.setValue(QStringLiteral("ui/themeAccent"), m_themeAccent);
+    settings.setValue(QStringLiteral("ui/wheelAction"), m_wheelAction);
     settings.sync();
 }
 
@@ -208,6 +263,8 @@ void SettingsStore::applyTo(MpvController &mpv, PlaylistModel &playlist) const
 
     mpv.setLoudnessNorm(m_loudnessNorm);
     mpv.setReplayGainMode(m_replayGainMode);
+    mpv.setAudioChannels(m_audioChannels);
+    mpv.setAudioPassthrough(m_audioPassthrough);
     mpv.setAudioDevice(m_audioDevice);
     if (m_shaderPreset == QLatin1String("custom") && QFileInfo::exists(m_customShaderPath)) {
         mpv.setCustomShaderPath(m_customShaderPath);
@@ -217,6 +274,7 @@ void SettingsStore::applyTo(MpvController &mpv, PlaylistModel &playlist) const
     mpv.setDeband(m_deband);
     mpv.setDeinterlace(m_deinterlace);
     mpv.setToneMapping(m_toneMapping);
+    mpv.setHwdecMode(m_hwdecMode);
     mpv.setSubScale(m_subScale);
     mpv.setSubPos(m_subPos);
     mpv.setSubFont(m_subFont);
@@ -248,6 +306,7 @@ void SettingsStore::bindTo(MpvController &mpv, PlaylistModel &playlist)
         m_deband = mpv.deband();
         m_deinterlace = mpv.deinterlace();
         m_toneMapping = mpv.toneMapping();
+        m_hwdecMode = mpv.hwdecMode();
         save();
     });
     connect(&mpv, &MpvController::audioStudioChanged, this, [this, &mpv]() {
@@ -260,6 +319,8 @@ void SettingsStore::bindTo(MpvController &mpv, PlaylistModel &playlist)
         }
         m_loudnessNorm = mpv.loudnessNorm();
         m_replayGainMode = mpv.replayGainMode();
+        m_audioChannels = mpv.audioChannels();
+        m_audioPassthrough = mpv.audioPassthrough();
         m_audioDevice = mpv.activeAudioDevice();
         save();
     });
@@ -310,6 +371,28 @@ void SettingsStore::setOpenSubtitlesApiKey(const QString &apiKey)
     m_openSubtitlesApiKey = cleaned;
     save();
     emit openSubtitlesApiKeyChanged();
+}
+
+void SettingsStore::setThemeAccent(const QString &accent)
+{
+    const QString normalized = normalizeThemeAccent(accent);
+    if (m_themeAccent == normalized) {
+        return;
+    }
+    m_themeAccent = normalized;
+    save();
+    emit appearanceChanged();
+}
+
+void SettingsStore::setWheelAction(const QString &action)
+{
+    const QString normalized = normalizeWheelAction(action);
+    if (m_wheelAction == normalized) {
+        return;
+    }
+    m_wheelAction = normalized;
+    save();
+    emit appearanceChanged();
 }
 
 void SettingsStore::openScriptsFolder() const

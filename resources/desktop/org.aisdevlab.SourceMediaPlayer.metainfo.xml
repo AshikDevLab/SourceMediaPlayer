@@ -11,9 +11,11 @@
   <description>
     <p>
       SourceMediaPlayer combines libmpv OpenGL video playback, FFmpeg-powered
-      seekbar thumbnail previews and lossless clip trimming, Pro Studio controls
-      (10-band equalizer, color grading, GLSL shaders, dual subtitles), and an
-      Adaptive Cinema Glass interface across video and audiophile music modes.
+      seekbar thumbnail previews, a zero-server Local Cinema Library Hub,
+      Creator Export Studio (Lossless Video, GIF, WebP, MP3, FLAC),
+      smart yt-dlp web stream support, and Pro Studio controls (10-band EQ,
+      audio output device switcher, color grading, GLSL shaders, dual subtitles,
+      and custom subtitle styling) inside an Adaptive Cinema Glass UI.
     </p>
   </description>
   <launchable type="desktop-id">org.aisdevlab.SourceMediaPlayer.desktop</launchable>
@@ -22,6 +24,7 @@
     <binary>sourcemediaplayer</binary>
   </provides>
   <releases>
+    <release version="1.0.0" date="2026-12-04"/>
     <release version="0.1.0" date="2026-12-03"/>
   </releases>
 </component>

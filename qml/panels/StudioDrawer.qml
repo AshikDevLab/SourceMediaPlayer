@@ -301,6 +301,32 @@ Rectangle {
                     }
 
                     Label {
+                        text: "Video Decoder"
+                        color: Theme.textSecondary
+                        font.pixelSize: 11
+                        font.weight: Font.Medium
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 4
+                        Repeater {
+                            model: [
+                                { id: "auto-safe", label: "Auto HW" },
+                                { id: "auto-copy", label: "HW Copy" },
+                                { id: "no", label: "Software CPU" }
+                            ]
+                            delegate: PillOption {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                text: modelData.label
+                                selected: drawer.mpvController.hwdecMode === modelData.id
+                                onClicked: drawer.mpvController.setHwdecMode(modelData.id)
+                            }
+                        }
+                    }
+
+                    Label {
                         text: "GLSL Shader Preset"
                         color: Theme.textSecondary
                         font.pixelSize: 11
@@ -513,6 +539,49 @@ Rectangle {
                                 selected: drawer.mpvController.replayGainMode === modelData.id
                                 onClicked: drawer.mpvController.setReplayGainMode(modelData.id)
                             }
+                        }
+                    }
+
+                    Label {
+                        text: "Channel Layout"
+                        color: Theme.textSecondary
+                        font.pixelSize: 11
+                        font.weight: Font.Medium
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 4
+                        Repeater {
+                            model: [
+                                { id: "auto", label: "Auto" },
+                                { id: "stereo", label: "Stereo" },
+                                { id: "5.1", label: "5.1" },
+                                { id: "7.1", label: "7.1" }
+                            ]
+                            delegate: PillOption {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                text: modelData.label
+                                selected: drawer.mpvController.audioChannels === modelData.id
+                                onClicked: drawer.mpvController.setAudioChannels(modelData.id)
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Label {
+                            Layout.fillWidth: true
+                            text: "HDMI Bitstream Passthrough (AC3/DTS)"
+                            color: Theme.textPrimary
+                            font.pixelSize: 12
+                            elide: Text.ElideRight
+                        }
+                        Switch {
+                            focusPolicy: Qt.NoFocus
+                            checked: drawer.mpvController.audioPassthrough
+                            onToggled: drawer.mpvController.setAudioPassthrough(checked)
                         }
                     }
 

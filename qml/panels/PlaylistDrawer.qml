@@ -12,6 +12,8 @@ Rectangle {
     readonly property bool interacting: drawerHover.hovered || searchField.activeFocus
 
     signal openFolderRequested()
+    signal loadPlaylistRequested()
+    signal savePlaylistRequested()
     signal closeRequested()
 
     width: Math.min(340, parent ? parent.width - Theme.spaceLg * 2 : 340)
@@ -124,25 +126,45 @@ Rectangle {
             }
         }
 
-        // Filter field
-        TextField {
-            id: searchField
+        // Filter & M3U actions
+        RowLayout {
             Layout.fillWidth: true
-            placeholderText: "Filter media…"
-            placeholderTextColor: Theme.textSecondary
-            color: Theme.textPrimary
-            font.pixelSize: 12
-            selectByMouse: true
-            leftPadding: 10
-            rightPadding: 10
-            topPadding: 7
-            bottomPadding: 7
+            spacing: 4
 
-            background: Rectangle {
-                radius: 8
-                color: "#1CFFFFFF"
-                border.color: searchField.activeFocus ? Theme.accent : Theme.borderSubtle
-                border.width: 1
+            TextField {
+                id: searchField
+                Layout.fillWidth: true
+                placeholderText: "Filter media…"
+                placeholderTextColor: Theme.textSecondary
+                color: Theme.textPrimary
+                font.pixelSize: 12
+                selectByMouse: true
+                leftPadding: 10
+                rightPadding: 10
+                topPadding: 7
+                bottomPadding: 7
+
+                background: Rectangle {
+                    radius: 8
+                    color: "#1CFFFFFF"
+                    border.color: searchField.activeFocus ? Theme.accent : Theme.borderSubtle
+                    border.width: 1
+                }
+            }
+
+            HudButton {
+                compact: true
+                text: "M3U"
+                toolTipText: "Open .m3u / .m3u8 Playlist or IPTV list"
+                onClicked: drawer.loadPlaylistRequested()
+            }
+
+            HudButton {
+                compact: true
+                enabled: drawer.playlistModel.count > 0
+                text: "Save"
+                toolTipText: "Save Playlist as .m3u"
+                onClicked: drawer.savePlaylistRequested()
             }
         }
 
@@ -228,6 +250,48 @@ Rectangle {
                         elide: Text.ElideRight
                     }
 
+                    Button {
+                        visible: rowHover.hovered && rowItem.itemIndex > 0
+                        focusPolicy: Qt.NoFocus
+                        implicitWidth: 20
+                        implicitHeight: 22
+                        ToolTip.visible: hovered
+                        ToolTip.text: "Move Up"
+                        onClicked: drawer.playlistModel.moveItem(rowItem.itemIndex, rowItem.itemIndex - 1)
+                        contentItem: Label {
+                            text: "▲"
+                            color: Theme.textSecondary
+                            font.pixelSize: 9
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                        background: Rectangle {
+                            radius: 4
+                            color: parent.hovered ? Theme.ghostHover : "transparent"
+                        }
+                    }
+
+                    Button {
+                        visible: rowHover.hovered && rowItem.itemIndex + 1 < drawer.playlistModel.count
+                        focusPolicy: Qt.NoFocus
+                        implicitWidth: 20
+                        implicitHeight: 22
+                        ToolTip.visible: hovered
+                        ToolTip.text: "Move Down"
+                        onClicked: drawer.playlistModel.moveItem(rowItem.itemIndex, rowItem.itemIndex + 1)
+                        contentItem: Label {
+                            text: "▼"
+                            color: Theme.textSecondary
+                            font.pixelSize: 9
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                        background: Rectangle {
+                            radius: 4
+                            color: parent.hovered ? Theme.ghostHover : "transparent"
+                        }
+                    }
+
                     IconButton {
                         visible: rowHover.hovered
                         iconName: "close"
@@ -241,7 +305,7 @@ Rectangle {
 
                 MouseArea {
                     anchors.fill: parent
-                    anchors.rightMargin: rowHover.hovered ? 32 : 0
+                    anchors.rightMargin: rowHover.hovered ? 76 : 0
                     cursorShape: Qt.PointingHandCursor
                     onClicked: drawer.playlistModel.playIndex(rowItem.itemIndex)
                 }

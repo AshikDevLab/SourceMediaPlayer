@@ -62,6 +62,7 @@ class MpvController : public QObject {
     Q_PROPERTY(bool deband READ deband WRITE setDeband NOTIFY videoStudioChanged)
     Q_PROPERTY(bool deinterlace READ deinterlace WRITE setDeinterlace NOTIFY videoStudioChanged)
     Q_PROPERTY(QString toneMapping READ toneMapping WRITE setToneMapping NOTIFY videoStudioChanged)
+    Q_PROPERTY(QString hwdecMode READ hwdecMode WRITE setHwdecMode NOTIFY videoStudioChanged)
     Q_PROPERTY(QString shaderPreset READ shaderPreset WRITE setShaderPreset NOTIFY videoStudioChanged)
     Q_PROPERTY(QString customShaderPath READ customShaderPath NOTIFY videoStudioChanged)
 
@@ -71,6 +72,8 @@ class MpvController : public QObject {
     Q_PROPERTY(bool loudnessNorm READ loudnessNorm WRITE setLoudnessNorm NOTIFY audioStudioChanged)
     Q_PROPERTY(double audioDelay READ audioDelay WRITE setAudioDelay NOTIFY audioStudioChanged)
     Q_PROPERTY(QString replayGainMode READ replayGainMode WRITE setReplayGainMode NOTIFY audioStudioChanged)
+    Q_PROPERTY(QString audioChannels READ audioChannels WRITE setAudioChannels NOTIFY audioStudioChanged)
+    Q_PROPERTY(bool audioPassthrough READ audioPassthrough WRITE setAudioPassthrough NOTIFY audioStudioChanged)
     Q_PROPERTY(QVariantList audioDevices READ audioDevices NOTIFY audioDevicesChanged)
     Q_PROPERTY(QString activeAudioDevice READ activeAudioDevice WRITE setAudioDevice NOTIFY audioStudioChanged)
 
@@ -138,6 +141,7 @@ public:
     [[nodiscard]] bool deband() const noexcept { return m_deband; }
     [[nodiscard]] bool deinterlace() const noexcept { return m_deinterlace; }
     [[nodiscard]] QString toneMapping() const { return m_toneMapping; }
+    [[nodiscard]] QString hwdecMode() const { return m_hwdecMode; }
     [[nodiscard]] QString shaderPreset() const { return m_shaderPreset; }
     [[nodiscard]] QString customShaderPath() const { return m_customShaderPath; }
 
@@ -147,6 +151,8 @@ public:
     [[nodiscard]] bool loudnessNorm() const noexcept { return m_loudnessNorm; }
     [[nodiscard]] double audioDelay() const noexcept { return m_audioDelay; }
     [[nodiscard]] QString replayGainMode() const { return m_replayGainMode; }
+    [[nodiscard]] QString audioChannels() const { return m_audioChannels; }
+    [[nodiscard]] bool audioPassthrough() const noexcept { return m_audioPassthrough; }
     [[nodiscard]] QVariantList audioDevices() const { return m_audioDevices; }
     [[nodiscard]] QString activeAudioDevice() const { return m_activeAudioDevice; }
 
@@ -171,6 +177,7 @@ public:
     Q_INVOKABLE void setYtdlFormat(const QString &formatExpr);
     Q_INVOKABLE void setYtDlpPath(const QString &binaryPath);
     Q_INVOKABLE void openMedia(const QString &source);
+    Q_INVOKABLE void openDiscFolder(const QString &folderPath);
     Q_INVOKABLE void togglePlayPause();
     Q_INVOKABLE void setPaused(bool paused);
     Q_INVOKABLE void seekAbsolute(double seconds);
@@ -214,6 +221,7 @@ public:
     Q_INVOKABLE void setDeband(bool enabled);
     Q_INVOKABLE void setDeinterlace(bool enabled);
     Q_INVOKABLE void setToneMapping(const QString &mode);
+    Q_INVOKABLE void setHwdecMode(const QString &mode);
     Q_INVOKABLE void setShaderPreset(const QString &preset);
     Q_INVOKABLE void setCustomShaderPath(const QString &path);
     Q_INVOKABLE void resetVideoStudio();
@@ -225,6 +233,8 @@ public:
     Q_INVOKABLE void setAudioDelay(double seconds);
     Q_INVOKABLE void adjustAudioDelay(double deltaSeconds);
     Q_INVOKABLE void setReplayGainMode(const QString &mode);
+    Q_INVOKABLE void setAudioChannels(const QString &channels);
+    Q_INVOKABLE void setAudioPassthrough(bool enabled);
     Q_INVOKABLE void setAudioDevice(const QString &deviceName);
     Q_INVOKABLE void resetAudioStudio();
 
@@ -368,6 +378,7 @@ private:
     bool m_deband = false;
     bool m_deinterlace = false;
     QString m_toneMapping = QStringLiteral("auto");
+    QString m_hwdecMode = QStringLiteral("auto-safe");
     QString m_shaderPreset = QStringLiteral("none");
     QString m_customShaderPath;
 
@@ -377,6 +388,8 @@ private:
     bool m_loudnessNorm = false;
     double m_audioDelay = 0.0;
     QString m_replayGainMode = QStringLiteral("no");
+    QString m_audioChannels = QStringLiteral("auto");
+    bool m_audioPassthrough = false;
     QVariantList m_audioDevices;
     QString m_activeAudioDevice = QStringLiteral("auto");
 

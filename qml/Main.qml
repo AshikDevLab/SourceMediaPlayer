@@ -165,7 +165,31 @@ ApplicationWindow {
         root.recentItems = root.historyStore.recentHistory(3)
     }
 
-    Component.onCompleted: root.refreshRecentHistory()
+    function playOrResumeLast() {
+        if (root.mpvController.hasMedia) {
+            root.mpvController.togglePlayPause()
+            root.showToast(root.mpvController.paused ? "Paused" : "Playing", false)
+            return
+        }
+        if (root.recentItems.length > 0 && root.recentItems[0].mediaPath) {
+            root.libraryOpen = false
+            root.playlistModel.openFromPath(root.recentItems[0].mediaPath)
+            return
+        }
+        openFileDialog.open()
+    }
+
+    Component.onCompleted: {
+        Theme.accentPreset = root.settingsStore.themeAccent
+        root.refreshRecentHistory()
+    }
+
+    Connections {
+        target: root.settingsStore
+        function onAppearanceChanged() {
+            Theme.accentPreset = root.settingsStore.themeAccent
+        }
+    }
 
     function addCurrentBookmark() {
         if (!root.mpvController.hasMedia || root.mpvController.currentPath.length === 0) {
@@ -359,7 +383,7 @@ ApplicationWindow {
         title: "Open Media Files"
         fileMode: FileDialog.OpenFiles
         nameFilters: [
-            "Media files (*.mp4 *.mkv *.avi *.webm *.mov *.ts *.m4v *.flv *.wmv *.mp3 *.flac *.wav *.ogg *.opus *.m4a *.aac)",
+            "Media files (*.mp4 *.mkv *.avi *.webm *.mov *.ts *.m4v *.flv *.wmv *.iso *.m3u *.m3u8 *.mp3 *.flac *.wav *.ogg *.opus *.m4a *.aac)",
             "All files (*)"
         ]
         onAccepted: {
@@ -397,6 +421,43 @@ ApplicationWindow {
         onAccepted: root.libraryStore.addFolder(selectedFolder.toString())
     }
 
+    FolderDialog {
+        id: openDiscDialog
+        title: "Open DVD / Blu-ray Folder (VIDEO_TS or BDMV)"
+        onAccepted: root.mpvController.openDiscFolder(selectedFolder.toString())
+    }
+
+    FileDialog {
+        id: openPlaylistDialog
+        title: "Open M3U / IPTV Playlist"
+        nameFilters: [
+            "Playlist files (*.m3u *.m3u8)",
+            "All files (*)"
+        ]
+        onAccepted: {
+            if (!root.playlistModel.loadM3uFile(selectedFile.toString())) {
+                root.showToast("No playable entries found in playlist", true)
+            }
+        }
+    }
+
+    FileDialog {
+        id: savePlaylistDialog
+        title: "Save M3U Playlist"
+        fileMode: FileDialog.SaveFile
+        nameFilters: [
+            "M3U Playlist (*.m3u)",
+            "All files (*)"
+        ]
+        onAccepted: {
+            if (root.playlistModel.saveM3uFile(selectedFile.toString())) {
+                root.showToast("Playlist saved", false)
+            } else {
+                root.showToast("Failed to save playlist", true)
+            }
+        }
+    }
+
     FileDialog {
         id: openShaderDialog
         title: "Load Custom GLSL Shader"
@@ -427,6 +488,7 @@ ApplicationWindow {
         hotkeyStore: root.hotkeyStore
         settingsStore: root.settingsStore
         mpvController: root.mpvController
+        historyStore: root.historyStore
         onLoadCustomShaderRequested: openShaderDialog.open()
     }
 
@@ -435,19 +497,14 @@ ApplicationWindow {
         mpvController: root.mpvController
         settingsStore: root.settingsStore
         subtitleSearchService: root.subtitleSearchService
-        onOpenPreferencesRequested: preferencesDialog.openOnTab(2)
+        onOpenPreferencesRequested: preferencesDialog.openOnTab(3)
     }
 
     // Keyboard shortcuts (bound to HotkeyStore, disabled while modal dialogs are capturing input)
     Shortcut {
-        enabled: !root.modalOpen
+        enabled: !root.textInputActive
         sequence: root.hotkeyStore.bindings.playPause || "Space"
-        onActivated: {
-            if (root.mpvController.hasMedia) {
-                root.mpvController.togglePlayPause()
-                root.showToast(root.mpvController.paused ? "Paused" : "Playing", false)
-            }
-        }
+        onActivated: root.playOrResumeLast()
     }
     Shortcut {
         enabled: !root.modalOpen
@@ -783,9 +840,11 @@ ApplicationWindow {
         }
 
         MenuItem {
-            enabled: root.mpvController.hasMedia
-            text: root.mpvController.paused ? "Play" : "Pause"
-            onTriggered: root.mpvController.togglePlayPause()
+            enabled: root.mpvController.hasMedia || root.recentItems.length > 0
+            text: root.mpvController.hasMedia
+                  ? (root.mpvController.paused ? "Play" : "Pause")
+                  : "Resume Last Watched"
+            onTriggered: root.playOrResumeLast()
         }
         MenuItem {
             text: "Open File…"
@@ -794,6 +853,10 @@ ApplicationWindow {
         MenuItem {
             text: "Open Folder…"
             onTriggered: openFolderDialog.open()
+        }
+        MenuItem {
+            text: "Open DVD / Blu-ray Folder…"
+            onTriggered: openDiscDialog.open()
         }
         MenuItem {
             text: "Open URL…"
@@ -930,7 +993,21 @@ ApplicationWindow {
         }
 
         onWheel: wheel => {
-            const delta = wheel.angleDelta.y > 0 ? 5 : -5
+            const action = root.settingsStore.wheelAction
+            if (action === "none") {
+                return
+            }
+            const up = wheel.angleDelta.y > 0
+            if (action === "seek") {
+                if (root.mpvController.hasMedia) {
+                    const sec = up ? 5 : -5
+                    root.mpvController.seekRelative(sec)
+                    root.showToast(up ? "Seek +5s" : "Seek -5s", false)
+                    root.revealHud()
+                }
+                return
+            }
+            const delta = up ? 5 : -5
             root.mpvController.adjustVolume(delta)
             root.showToast("Volume " + Math.round(root.mpvController.volume) + "%", false)
             root.revealHud()
@@ -1059,126 +1136,12 @@ ApplicationWindow {
                 }
             }
 
-            // Continue Watching / Recent Media (powered by SQLite HistoryStore)
-            ColumnLayout {
-                visible: root.recentItems.length > 0 && !root.miniMode
-                Layout.fillWidth: true
-                Layout.topMargin: Theme.spaceSm
-                spacing: 4
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    Label {
-                        Layout.fillWidth: true
-                        text: "Continue Watching"
-                        color: Theme.textSecondary
-                        font.pixelSize: 11
-                        font.weight: Font.DemiBold
-                    }
-                    Button {
-                        focusPolicy: Qt.NoFocus
-                        implicitHeight: 20
-                        implicitWidth: clearHistLbl.implicitWidth + 8
-                        onClicked: root.historyStore.clearHistory()
-                        contentItem: Label {
-                            id: clearHistLbl
-                            text: "Clear"
-                            color: parent.hovered ? Theme.textPrimary : Theme.textSecondary
-                            font.pixelSize: 10
-                        }
-                        background: Rectangle {
-                            radius: 4
-                            color: parent.hovered ? Theme.ghostHover : "transparent"
-                        }
-                    }
-                }
-
-                Repeater {
-                    model: root.recentItems
-
-                    delegate: Rectangle {
-                        required property var modelData
-                        readonly property real ratio: modelData.duration > 0.0
-                            ? Math.max(0.0, Math.min(1.0, modelData.position / modelData.duration))
-                            : 0.0
-
-                        Layout.fillWidth: true
-                        height: 36
-                        radius: 8
-                        color: itemMouse.containsMouse ? Theme.surfaceHover : "#14FFFFFF"
-                        border.color: Theme.borderSubtle
-                        border.width: 1
-
-                        MouseArea {
-                            id: itemMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.playlistModel.openFromPath(modelData.mediaPath)
-                        }
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 6
-                            spacing: 8
-
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 3
-
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 6
-                                    Label {
-                                        Layout.fillWidth: true
-                                        elide: Text.ElideRight
-                                        text: modelData.title
-                                        color: Theme.textPrimary
-                                        font.pixelSize: 11
-                                        font.weight: Font.Medium
-                                    }
-                                    Label {
-                                        text: modelData.position >= 5.0
-                                              ? (modelData.formattedPosition + " / " + modelData.formattedDuration)
-                                              : modelData.formattedDuration
-                                        color: Theme.textSecondary
-                                        font.pixelSize: 10
-                                        font.family: "monospace"
-                                    }
-                                }
-
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    height: 2
-                                    radius: 1
-                                    color: Theme.trackBackground
-                                    Rectangle {
-                                        width: parent.width * ratio
-                                        height: parent.height
-                                        radius: 1
-                                        color: Theme.accent
-                                    }
-                                }
-                            }
-
-                            IconButton {
-                                iconName: "close"
-                                buttonSize: 22
-                                iconSize: 12
-                                dangerHover: true
-                                toolTipText: "Remove from history"
-                                onClicked: root.historyStore.removeHistoryEntry(modelData.mediaPath)
-                            }
-                        }
-                    }
-                }
-            }
-
             Label {
                 Layout.alignment: Qt.AlignHCenter
                 Layout.topMargin: Theme.spaceXs
-                text: "Space: Play/Pause  •  Right-Click: Menu  •  Ctrl+,: Preferences"
+                text: root.recentItems.length > 0
+                      ? "Space: Resume Last  •  Right-Click: Menu  •  Ctrl+,: Preferences"
+                      : "Space: Play/Pause  •  Right-Click: Menu  •  Ctrl+,: Preferences"
                 color: Theme.textSecondary
                 font.pixelSize: 11
             }
@@ -1287,6 +1250,8 @@ ApplicationWindow {
         playlistModel: root.playlistModel
         opened: root.playlistOpen && !root.miniMode
         onOpenFolderRequested: openFolderDialog.open()
+        onLoadPlaylistRequested: openPlaylistDialog.open()
+        onSavePlaylistRequested: savePlaylistDialog.open()
         onCloseRequested: root.playlistOpen = false
     }
 
@@ -1319,13 +1284,16 @@ ApplicationWindow {
         miniMode: root.miniMode
         isFullscreen: root.isFullscreen
         currentBookmarks: root.currentBookmarks
+        canResumeLast: root.recentItems.length > 0
         opacity: (!root.libraryOpen && (root.hudActive || !root.mpvController.hasMedia || root.mpvController.isAudioOnly || root.playlistOpen || root.studioOpen)) ? 1.0 : 0.0
         visible: opacity > 0.01
 
         Behavior on opacity { NumberAnimation { duration: Theme.animNormal } }
 
+        onPlayOrResumeRequested: root.playOrResumeLast()
         onOpenFileRequested: openFileDialog.open()
         onOpenFolderRequested: openFolderDialog.open()
+        onOpenDiscRequested: openDiscDialog.open()
         onOpenUrlRequested: openUrlDialog.open()
         onOpenSubtitleRequested: openSubtitleDialog.open()
         onOpenOnlineSubtitlesRequested: {

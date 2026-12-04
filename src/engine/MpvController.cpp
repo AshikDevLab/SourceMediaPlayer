@@ -458,6 +458,40 @@ void MpvController::openMedia(const QString &source)
     startPlayback(resolved);
 }
 
+void MpvController::openDiscFolder(const QString &folderPath)
+{
+    if (!m_mpv) {
+        return;
+    }
+
+    QString resolved = folderPath.trimmed();
+    if (resolved.isEmpty()) {
+        return;
+    }
+    const QUrl url(resolved);
+    if (url.isLocalFile()) {
+        resolved = url.toLocalFile();
+    }
+
+    const QFileInfo info(resolved);
+    if (!info.exists() || !info.isDir()) {
+        emit playbackError(QStringLiteral("Selected disc folder does not exist."));
+        return;
+    }
+
+    const QString absDir = QDir::cleanPath(info.absoluteFilePath());
+    const QString scheme = QDir(absDir).exists(QStringLiteral("BDMV"))
+        ? QStringLiteral("bd://")
+        : QStringLiteral("dvd://");
+    const QString discUri = scheme + absDir;
+
+    if (!m_renderReady) {
+        m_pendingMedia = discUri;
+        return;
+    }
+    startPlayback(discUri);
+}
+
 void MpvController::startPlayback(const QString &resolvedSource)
 {
     if (!m_mpv || resolvedSource.isEmpty()) {
@@ -1047,6 +1081,20 @@ void MpvController::setToneMapping(const QString &mode)
     emit videoStudioChanged();
 }
 
+void MpvController::setHwdecMode(const QString &mode)
+{
+    const QString cleaned = mode.trimmed().toLower();
+    const QString normalized = (cleaned == QLatin1String("auto-copy") || cleaned == QLatin1String("no"))
+        ? cleaned
+        : QStringLiteral("auto-safe");
+    if (m_hwdecMode == normalized) {
+        return;
+    }
+    m_hwdecMode = normalized;
+    setStringProp("hwdec", normalized);
+    emit videoStudioChanged();
+}
+
 QString MpvController::materializeShader(const QString &presetName) const
 {
     if (presetName != QLatin1String("cinema_sharpen") && presetName != QLatin1String("vivid_detail")) {
@@ -1156,6 +1204,7 @@ void MpvController::resetVideoStudio()
     m_deband = false;
     m_deinterlace = false;
     m_toneMapping = QStringLiteral("auto");
+    m_hwdecMode = QStringLiteral("auto-safe");
     m_shaderPreset = QStringLiteral("none");
     m_customShaderPath.clear();
 
@@ -1173,6 +1222,7 @@ void MpvController::resetVideoStudio()
         setFlagProp("deband", false);
         setFlagProp("deinterlace", false);
         setStringProp("tone-mapping", QStringLiteral("auto"));
+        setStringProp("hwdec", QStringLiteral("auto-safe"));
         setStringProp("glsl-shaders", QString{});
         applyVideoFilters();
     }
@@ -1275,6 +1325,34 @@ void MpvController::setReplayGainMode(const QString &mode)
     emit audioStudioChanged();
 }
 
+void MpvController::setAudioChannels(const QString &channels)
+{
+    const QString cleaned = channels.trimmed().toLower();
+    const QString normalized = (cleaned == QLatin1String("stereo")
+                                || cleaned == QLatin1String("5.1")
+                                || cleaned == QLatin1String("7.1"))
+        ? cleaned
+        : QStringLiteral("auto");
+    if (m_audioChannels == normalized) {
+        return;
+    }
+    m_audioChannels = normalized;
+    setStringProp("audio-channels", normalized);
+    emit audioStudioChanged();
+}
+
+void MpvController::setAudioPassthrough(bool enabled)
+{
+    if (m_audioPassthrough == enabled) {
+        return;
+    }
+    m_audioPassthrough = enabled;
+    setStringProp(
+        "audio-spdif",
+        enabled ? QStringLiteral("ac3,eac3,dts,dts-hd,truehd") : QString{});
+    emit audioStudioChanged();
+}
+
 void MpvController::setAudioDevice(const QString &deviceName)
 {
     const QString cleaned = deviceName.trimmed().isEmpty() ? QStringLiteral("auto") : deviceName.trimmed();
@@ -1293,11 +1371,14 @@ void MpvController::resetAudioStudio()
     m_loudnessNorm = false;
     m_audioDelay = 0.0;
     m_replayGainMode = QStringLiteral("no");
+    m_audioChannels = QStringLiteral("auto");
+    m_audioPassthrough = false;
     if (m_mpv) {
         applyAudioFilters();
         setDoubleProp("audio-delay", 0.0);
-        const char *noRg = "no";
-        mpv_set_property_async(m_mpv.get(), 0, "replaygain", MPV_FORMAT_STRING, &noRg);
+        setStringProp("replaygain", QStringLiteral("no"));
+        setStringProp("audio-channels", QStringLiteral("auto"));
+        setStringProp("audio-spdif", QString{});
     }
     emit audioStudioChanged();
 }

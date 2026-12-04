@@ -114,6 +114,10 @@ private slots:
         QCOMPARE(controller.toneMapping(), QStringLiteral("hable"));
         controller.setToneMapping(QStringLiteral("invalid-curve"));
         QCOMPARE(controller.toneMapping(), QStringLiteral("auto"));
+        controller.setHwdecMode(QStringLiteral("NO"));
+        QCOMPARE(controller.hwdecMode(), QStringLiteral("no"));
+        controller.setHwdecMode(QStringLiteral("bad-hwdec"));
+        QCOMPARE(controller.hwdecMode(), QStringLiteral("auto-safe"));
         controller.rotateClockwise();
         QCOMPARE(controller.videoRotate(), 90);
         controller.rotateClockwise();
@@ -128,6 +132,7 @@ private slots:
         QCOMPARE(controller.videoPanY(), 0.0);
         QCOMPARE(controller.deinterlace(), false);
         QCOMPARE(controller.toneMapping(), QStringLiteral("auto"));
+        QCOMPARE(controller.hwdecMode(), QStringLiteral("auto-safe"));
         QCOMPARE(controller.videoRotate(), 0);
         QCOMPARE(controller.shaderPreset(), QStringLiteral("none"));
 
@@ -142,6 +147,12 @@ private slots:
         QCOMPARE(controller.replayGainMode(), QStringLiteral("no"));
         controller.setReplayGainMode(QStringLiteral("ALBUM"));
         QCOMPARE(controller.replayGainMode(), QStringLiteral("album"));
+        controller.setAudioChannels(QStringLiteral("5.1"));
+        QCOMPARE(controller.audioChannels(), QStringLiteral("5.1"));
+        controller.setAudioChannels(QStringLiteral("bad-ch"));
+        QCOMPARE(controller.audioChannels(), QStringLiteral("auto"));
+        controller.setAudioPassthrough(true);
+        QCOMPARE(controller.audioPassthrough(), true);
         QVERIFY(!controller.audioDevices().isEmpty());
         controller.setAudioDevice(QStringLiteral("pulse/custom-sink"));
         QCOMPARE(controller.activeAudioDevice(), QStringLiteral("pulse/custom-sink"));
@@ -152,6 +163,8 @@ private slots:
         QCOMPARE(controller.eqPreset(), QStringLiteral("flat"));
         QCOMPARE(controller.audioDelay(), 0.0);
         QCOMPARE(controller.replayGainMode(), QStringLiteral("no"));
+        QCOMPARE(controller.audioChannels(), QStringLiteral("auto"));
+        QCOMPARE(controller.audioPassthrough(), false);
 
         controller.setSubScale(5.0);
         QCOMPARE(controller.subScale(), 2.5);

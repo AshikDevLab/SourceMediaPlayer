@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(SourceMediaPlayer VERSION 0.1.0 LANGUAGES CXX)
+project(SourceMediaPlayer VERSION 1.0.0 LANGUAGES CXX)
 
 set(SMP_APP_NAME "SourceMediaPlayer")
 set(SMP_ORG_NAME "AisDevLab")
@@ -405,6 +405,10 @@ set(CPACK_PACKAGE_CONTACT "contact@aisdevlab.org")
 set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
 set(CPACK_DEBIAN_PACKAGE_SECTION "video")
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+set(CPACK_DEBIAN_PACKAGE_DEPENDS
+    "qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-window, qml6-module-qtquick-effects, qml6-module-qtquick-dialogs, qml6-module-qtquick-templates"
+)
+set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "ffmpeg")
 
 if(WIN32)
     set(CPACK_GENERATOR "NSIS;ZIP")

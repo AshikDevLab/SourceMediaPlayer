@@ -134,6 +134,55 @@ private slots:
         // Should NOT restart playback after background folder scan resolves
         QCOMPARE(playSpy.count(), 1);
     }
+
+    void playlist_m3uIptvParseSaveAndReorder()
+    {
+        const QString m3u = QStringLiteral(
+            "#EXTM3U\n"
+            "#EXTINF:-1,News Live HD\n"
+            "https://iptv.example.com/live/news.m3u8\n"
+            "#EXTINF:120,Local Episode\n"
+            "shows/ep1.mkv\n");
+
+        const auto parsed = smp::PlaylistModel::parseM3uContent(m3u, QStringLiteral("/media"));
+        QCOMPARE(parsed.size(), 2);
+        QCOMPARE(parsed.at(0).title, QStringLiteral("News Live HD"));
+        QCOMPARE(parsed.at(0).source, QStringLiteral("https://iptv.example.com/live/news.m3u8"));
+        QCOMPARE(parsed.at(1).title, QStringLiteral("Local Episode"));
+        QCOMPARE(parsed.at(1).source, QStringLiteral("/media/shows/ep1.mkv"));
+
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QString m3uPath = tempDir.path() + QStringLiteral("/channels.m3u");
+
+        smp::PlaylistModel model;
+        QSignalSpy playSpy(&model, &smp::PlaylistModel::playRequested);
+        model.openMultiple({
+            QStringLiteral("https://iptv.example.com/1.m3u8"),
+            QStringLiteral("https://iptv.example.com/2.m3u8"),
+            QStringLiteral("https://iptv.example.com/3.m3u8")
+        });
+        QCOMPARE(model.currentIndex(), 0);
+
+        // Move active index 0 down to index 2
+        model.moveItem(0, 2);
+        QCOMPARE(model.currentIndex(), 2);
+        QCOMPARE(model.data(model.index(2, 0), smp::PlaylistModel::SourceRole).toString(),
+                 QStringLiteral("https://iptv.example.com/1.m3u8"));
+
+        // Move active index 2 up to index 1
+        model.moveItem(2, 1);
+        QCOMPARE(model.currentIndex(), 1);
+
+        QVERIFY(model.saveM3uFile(m3uPath));
+
+        smp::PlaylistModel reloaded;
+        QVERIFY(reloaded.loadM3uFile(m3uPath));
+        QCOMPARE(reloaded.count(), 3);
+        QCOMPARE(reloaded.data(reloaded.index(1, 0), smp::PlaylistModel::SourceRole).toString(),
+                 QStringLiteral("https://iptv.example.com/1.m3u8"));
+        QCOMPARE(playSpy.count(), 1);
+    }
 };
 
 QTEST_MAIN(TestPlaylistModel)

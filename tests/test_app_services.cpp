@@ -179,10 +179,15 @@ private slots:
             store.bindTo(mpv, playlist);
 
             store.setOpenSubtitlesApiKey(QStringLiteral("test-api-key-123"));
+            store.setThemeAccent(QStringLiteral("emerald"));
+            store.setWheelAction(QStringLiteral("seek"));
             mpv.setCustomShaderPath(shaderPath);
             mpv.setAudioDevice(QStringLiteral("alsa/hdmi"));
+            mpv.setAudioChannels(QStringLiteral("5.1"));
+            mpv.setAudioPassthrough(true);
             mpv.setDeinterlace(true);
             mpv.setToneMapping(QStringLiteral("bt.2446a"));
+            mpv.setHwdecMode(QStringLiteral("no"));
             mpv.setSubFont(QStringLiteral("serif"));
             mpv.setSubColor(QStringLiteral("#67E8F9"));
             mpv.setSubBorderSize(4.0);
@@ -196,14 +201,22 @@ private slots:
             reloaded.applyTo(freshMpv, freshPlaylist);
 
             QCOMPARE(reloaded.openSubtitlesApiKey(), QStringLiteral("test-api-key-123"));
+            QCOMPARE(reloaded.themeAccent(), QStringLiteral("emerald"));
+            QCOMPARE(reloaded.wheelAction(), QStringLiteral("seek"));
             QCOMPARE(freshMpv.shaderPreset(), QStringLiteral("custom"));
             QCOMPARE(freshMpv.customShaderPath(), shaderPath);
             QCOMPARE(reloaded.audioDevice(), QStringLiteral("alsa/hdmi"));
             QCOMPARE(freshMpv.activeAudioDevice(), QStringLiteral("alsa/hdmi"));
+            QCOMPARE(reloaded.audioChannels(), QStringLiteral("5.1"));
+            QCOMPARE(freshMpv.audioChannels(), QStringLiteral("5.1"));
+            QCOMPARE(reloaded.audioPassthrough(), true);
+            QCOMPARE(freshMpv.audioPassthrough(), true);
             QCOMPARE(reloaded.deinterlace(), true);
             QCOMPARE(freshMpv.deinterlace(), true);
             QCOMPARE(reloaded.toneMapping(), QStringLiteral("bt.2446a"));
             QCOMPARE(freshMpv.toneMapping(), QStringLiteral("bt.2446a"));
+            QCOMPARE(reloaded.hwdecMode(), QStringLiteral("no"));
+            QCOMPARE(freshMpv.hwdecMode(), QStringLiteral("no"));
             QCOMPARE(reloaded.subFont(), QStringLiteral("serif"));
             QCOMPARE(freshMpv.subFont(), QStringLiteral("serif"));
             QCOMPARE(reloaded.subColor(), QStringLiteral("#67E8F9"));

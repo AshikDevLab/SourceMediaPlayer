@@ -63,14 +63,21 @@ public:
 
     Q_INVOKABLE void openFromPath(const QString &source);
     Q_INVOKABLE void openMultiple(const QStringList &sources);
+    Q_INVOKABLE bool loadM3uFile(const QString &filePath);
+    Q_INVOKABLE bool saveM3uFile(const QString &filePath) const;
     Q_INVOKABLE void playIndex(int index);
     Q_INVOKABLE bool next(bool fromEof = false);
     Q_INVOKABLE bool previous();
+    Q_INVOKABLE void moveItem(int fromIndex, int toIndex);
     Q_INVOKABLE void removeAt(int index);
     Q_INVOKABLE void clear();
     Q_INVOKABLE void toggleShuffle();
     Q_INVOKABLE void cycleRepeatMode();
     [[nodiscard]] Q_INVOKABLE bool isSubtitlePath(const QString &source) const;
+
+    [[nodiscard]] static QList<PlaylistItem> parseM3uContent(
+        const QString &content,
+        const QString &baseDir = {});
 
 signals:
     void countChanged();

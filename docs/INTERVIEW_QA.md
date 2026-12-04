@@ -513,3 +513,19 @@ A living engineering study guide grounded directly in the **SourceMediaPlayer** 
 - **Relevant Files & Concepts**:
   - [`src/media/ClipExporter.hpp`](../src/media/ClipExporter.hpp), [`src/media/ClipExporter.cpp`](../src/media/ClipExporter.cpp), [`qml/overlays/ClipExportDialog.qml`](../qml/overlays/ClipExportDialog.qml), [`tests/test_clip_exporter.cpp`](../tests/test_clip_exporter.cpp)
   - Concepts: Hybrid `libavformat` packet remux vs. FFmpeg `palettegen`/`paletteuse` filtergraphs, shared request validation.
+
+---
+
+## Phase 7 — Release Engineering, Cross-Platform Packaging & `v1.0.0`
+
+### 34. How does SourceMediaPlayer ship lightweight `v1.0.0` packages across Linux, macOS, and Windows without bundling stale `yt-dlp` binaries?
+
+- **Concise Answer (20–30s)**:
+  > Bundling `yt-dlp` inside `.deb` or desktop installers bloats offline packages and breaks within months when streaming extractors change. Instead, `CPack` packages our lean C++20 binary and desktop integration assets across Linux (`.deb`/`.tar.gz`), macOS, and Windows cleanly in GitHub Actions, while `StreamInspector::ensureYtDlpAndPlay()` lazily downloads the latest platform-specific `yt-dlp` binary into `AppDataLocation/bin/` only on first HTTP/HTTPS playback and points `libmpv` at it via `script-opts=ytdl_hook-ytdl_path`.
+
+- **Deep-Dive & Trade-offs**:
+  - Atomic `.part` staging, `NoLessSafeRedirectPolicy`, executable permission bits on Unix, and fallback detection of `deno`/`node` (including `~/.nvm/versions/node`) ensure zero-config YouTube streaming without requiring `sudo` or breaking offline installations.
+
+- **Relevant Files & Concepts**:
+  - [`src/media/StreamInspector.cpp`](../src/media/StreamInspector.cpp), [`src/engine/MpvController.cpp`](../src/engine/MpvController.cpp), [`.github/workflows/ci.yml`](../.github/workflows/ci.yml), [`.github/workflows/release.yml`](../.github/workflows/release.yml), [`CMakeLists.txt`](../CMakeLists.txt)
+  - Concepts: Lazy dependency provisioning, `script-opts=ytdl_hook-ytdl_path`, multi-OS CI/CD matrix & `CPack` packaging.
