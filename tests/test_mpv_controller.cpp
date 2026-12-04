@@ -30,6 +30,8 @@ private slots:
         QVERIFY(controller.audioSpecSummary().isEmpty());
         QCOMPARE(controller.replayGainMode(), QStringLiteral("no"));
         QVERIFY(controller.takeScreenshot().isEmpty());
+        QVERIFY(controller.queryMediaInfo().isEmpty());
+        controller.copyToClipboard(QStringLiteral("SourceMediaPlayer"));
         QCOMPARE(controller.eofReached(), false);
         QCOMPARE(controller.formattedPosition(), QStringLiteral("00:00"));
         QCOMPARE(controller.formattedDuration(), QStringLiteral("00:00"));

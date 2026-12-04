@@ -66,6 +66,7 @@ void HotkeyStore::initDefaults()
         {QStringLiteral("screenshot"), QStringLiteral("Take Screenshot"), QStringLiteral("Ctrl+S"), QStringLiteral("Ctrl+S")},
         {QStringLiteral("clipTrim"), QStringLiteral("Lossless Clip Trimmer"), QStringLiteral("Ctrl+E"), QStringLiteral("Ctrl+E")},
         {QStringLiteral("onlineSubtitles"), QStringLiteral("Online Subtitles"), QStringLiteral("Ctrl+Shift+S"), QStringLiteral("Ctrl+Shift+S")},
+        {QStringLiteral("mediaInfo"), QStringLiteral("Media Info / Properties"), QStringLiteral("Ctrl+I"), QStringLiteral("Ctrl+I")},
         {QStringLiteral("preferences"), QStringLiteral("Preferences & Hotkeys"), QStringLiteral("Ctrl+,"), QStringLiteral("Ctrl+,")}
     };
 }

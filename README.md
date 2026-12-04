@@ -4,6 +4,14 @@
 
 ---
 
+## Screenshots
+
+| Full-Window Adaptive Cinema Glass Playback | Compact Window Responsive HUD |
+| :---: | :---: |
+| ![SourceMediaPlayer Cinema Playback](docs/screenshots/cinema-playback.png) | ![SourceMediaPlayer Compact HUD](docs/screenshots/compact-hud.png) |
+
+---
+
 ## Key Features (`v1.0.0`)
 
 - **GPU-Accelerated Playback (`libmpv` + OpenGL FBO)**: Renders video directly into Qt's OpenGL scene graph (`QQuickFramebufferObject` + `mpv_render_context`) with deterministic `renderReady` gating, automatic GL context recovery, and hardware decoding (`Auto HW` / `HW Copy` / `Software CPU`), plus **DVD / Blu-ray folder (`VIDEO_TS` / `BDMV`) & `.iso`** playback.
@@ -16,7 +24,7 @@
 - **Creator Export Studio (`Ctrl+E`) & Instant Screenshots (`Ctrl+S`)**: Export **Lossless Video Clips** (zero-copy `libavformat` remuxer), palette-optimized **Animated GIF / WebP**, or extracted **MP3 / FLAC** audio segments synced with A–B loop points, plus async PNG frame capture.
 - **Smart Web Streams (`Ctrl+U`) & IPTV Playlists (`L`)**: Plays HTTP/HTTPS, HLS/M3U8, IPTV, RTSP, and web links via `yt-dlp` — with **automatic managed `yt-dlp` installation on first web URL**, 1-click **Update `yt-dlp`**, JS runtime auto-detection (`deno` / `node`), optional **Fetch Qualities** picker (`4K` / `1080p` / `720p` / `Audio Only`), plus **`.m3u` / `.m3u8` IPTV playlist load, save, and ▲/▼ track reordering**.
 - **Audiophile Music Mode**: Automatic audio-only detection with FFmpeg album art extraction, `MultiEffect` blurred ambient backdrop, spec badge (codec / sample rate / bit depth / bitrate), spectrum visualizer, and **gapless playback**.
-- **Power Utilities**: Async FFmpeg seekbar hover thumbnails, live `Tab` Stats HUD, frame stepping (`.` / `,`), A–B loop (`R`), SQLite watch history & bookmarks (`B`) with **Clear Watch History** in Preferences, OpenSubtitles lookup (`Ctrl+Shift+S`), isolated `config=no` user Lua/JS scripts, customizable hotkeys (`Ctrl+,`), Linux **MPRIS2** D-Bus integration, and single-instance IPC (`--new-instance` opt-out).
+- **Power Utilities**: Async FFmpeg seekbar hover thumbnails, live `Tab` Stats HUD, **Media Info & Properties (`Ctrl+I`)** with 1-click Copy Info, frame stepping (`.` / `,`), A–B loop (`R`), SQLite watch history & bookmarks (`B`) with **Clear Watch History** in Preferences, OpenSubtitles lookup (`Ctrl+Shift+S`), isolated `config=no` user Lua/JS scripts, customizable hotkeys (`Ctrl+,`), Linux **MPRIS2** D-Bus integration, and single-instance IPC (`--new-instance` opt-out).
 
 ---
 
@@ -44,6 +52,7 @@
 | Take Screenshot | `Ctrl+S` |
 | Creator Export Studio | `Ctrl+E` |
 | Online Subtitles | `Ctrl+Shift+S` |
+| Media Info & Properties | `Ctrl+I` |
 | Preferences & Hotkeys | `Ctrl+,` |
 
 ---

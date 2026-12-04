@@ -45,6 +45,7 @@ Item {
     signal playOrResumeRequested()
     signal openSubtitleRequested()
     signal openOnlineSubtitlesRequested()
+    signal openMediaInfoRequested()
     signal openPreferencesRequested()
     signal togglePlaylistRequested()
     signal toggleStudioRequested()
@@ -895,6 +896,16 @@ Item {
                                         }
                                     }
 
+                                    MenuOptionItem {
+                                        Layout.fillWidth: true
+                                        enabled: hud.mpvController.hasMedia
+                                        text: "Media Info & Properties… (Ctrl+I)"
+                                        onClicked: {
+                                            openPopup.close()
+                                            hud.openMediaInfoRequested()
+                                        }
+                                    }
+
                                     Rectangle {
                                         Layout.fillWidth: true
                                         Layout.topMargin: 2
@@ -962,6 +973,16 @@ Item {
                                         onClicked: {
                                             openPopup.close()
                                             hud.toggleStatsRequested()
+                                        }
+                                    }
+
+                                    MenuOptionItem {
+                                        Layout.fillWidth: true
+                                        enabled: hud.mpvController.hasMedia
+                                        text: "Media Info & Properties… (Ctrl+I)"
+                                        onClicked: {
+                                            openPopup.close()
+                                            hud.openMediaInfoRequested()
                                         }
                                     }
 

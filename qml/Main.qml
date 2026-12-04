@@ -47,6 +47,7 @@ ApplicationWindow {
                                     || subtitleSearchDialog.visible
                                     || openUrlDialog.visible
                                     || clipExportDialog.visible
+                                    || mediaInfoDialog.visible
     readonly property bool textInputActive: modalOpen || (libraryOpen && libraryView.searchFocused)
 
     width: settingsStore.windowWidth
@@ -492,6 +493,11 @@ ApplicationWindow {
         onLoadCustomShaderRequested: openShaderDialog.open()
     }
 
+    MediaInfoDialog {
+        id: mediaInfoDialog
+        mpvController: root.mpvController
+    }
+
     SubtitleSearchDialog {
         id: subtitleSearchDialog
         mpvController: root.mpvController
@@ -786,6 +792,15 @@ ApplicationWindow {
     }
     Shortcut {
         enabled: !root.modalOpen
+        sequence: root.hotkeyStore.bindings.mediaInfo || "Ctrl+I"
+        onActivated: {
+            if (root.mpvController.hasMedia) {
+                mediaInfoDialog.openForCurrentMedia()
+            }
+        }
+    }
+    Shortcut {
+        enabled: !root.modalOpen
         sequence: root.hotkeyStore.bindings.onlineSubtitles || "Ctrl+Shift+S"
         onActivated: {
             if (root.mpvController.hasMedia) {
@@ -927,6 +942,11 @@ ApplicationWindow {
             enabled: root.mpvController.hasMedia && playerHud.isLocalMedia
             text: "Creator Export Studio…"
             onTriggered: clipExportDialog.openForCurrentMedia()
+        }
+        MenuItem {
+            enabled: root.mpvController.hasMedia
+            text: "Media Info & Properties… (Ctrl+I)"
+            onTriggered: mediaInfoDialog.openForCurrentMedia()
         }
         MenuSeparator {
             contentItem: Rectangle { implicitHeight: 1; color: Theme.borderSubtle }
@@ -1330,6 +1350,11 @@ ApplicationWindow {
         onOpenClipTrimmerRequested: {
             if (root.mpvController.hasMedia && playerHud.isLocalMedia) {
                 clipExportDialog.openForCurrentMedia()
+            }
+        }
+        onOpenMediaInfoRequested: {
+            if (root.mpvController.hasMedia) {
+                mediaInfoDialog.openForCurrentMedia()
             }
         }
         onToggleFullscreenRequested: root.toggleFullscreen()

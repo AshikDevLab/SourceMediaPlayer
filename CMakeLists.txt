@@ -189,6 +189,7 @@ set_source_files_properties(qml/overlays/MusicView.qml PROPERTIES QT_RESOURCE_AL
 set_source_files_properties(qml/overlays/ClipExportDialog.qml PROPERTIES QT_RESOURCE_ALIAS ClipExportDialog.qml)
 set_source_files_properties(qml/overlays/PreferencesDialog.qml PROPERTIES QT_RESOURCE_ALIAS PreferencesDialog.qml)
 set_source_files_properties(qml/overlays/SubtitleSearchDialog.qml PROPERTIES QT_RESOURCE_ALIAS SubtitleSearchDialog.qml)
+set_source_files_properties(qml/overlays/MediaInfoDialog.qml PROPERTIES QT_RESOURCE_ALIAS MediaInfoDialog.qml)
 set_source_files_properties(qml/views/LibraryView.qml PROPERTIES QT_RESOURCE_ALIAS LibraryView.qml)
 
 set(SMP_ICON_NAMES
@@ -232,6 +233,7 @@ qt_add_qml_module(sourcemediaplayer
         qml/overlays/ClipExportDialog.qml
         qml/overlays/PreferencesDialog.qml
         qml/overlays/SubtitleSearchDialog.qml
+        qml/overlays/MediaInfoDialog.qml
         qml/views/LibraryView.qml
     RESOURCES
         ${SMP_ICON_FILES}

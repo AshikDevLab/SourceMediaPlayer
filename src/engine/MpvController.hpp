@@ -250,8 +250,10 @@ public:
     Q_INVOKABLE void resetSubtitleStudio();
 
     Q_INVOKABLE QString takeScreenshot();
+    Q_INVOKABLE void copyToClipboard(const QString &text) const;
     [[nodiscard]] static QString sanitizeDisplayTitle(const QString &rawTitle, const QString &mediaPath);
     [[nodiscard]] Q_INVOKABLE QVariantMap queryPlaybackStats() const;
+    [[nodiscard]] Q_INVOKABLE QVariantMap queryMediaInfo() const;
     [[nodiscard]] Q_INVOKABLE QString chapterTitleAt(double seconds) const;
     [[nodiscard]] Q_INVOKABLE QString formatSeconds(double seconds) const;
 

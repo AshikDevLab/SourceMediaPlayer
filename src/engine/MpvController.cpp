@@ -1,6 +1,7 @@
 #include "engine/MpvController.hpp"
 
 #include <QByteArray>
+#include <QClipboard>
 #include <QColor>
 #include <QCoreApplication>
 #include <QDateTime>
@@ -30,6 +31,24 @@ constexpr double kMaxVolume = 200.0;
 constexpr double kMinSpeed = 0.25;
 constexpr double kMaxSpeed = 4.0;
 constexpr std::uint64_t kScreenshotReplyId = 0x534D5001ULL;
+
+QString formatByteSize(qint64 bytes)
+{
+    if (bytes <= 0) {
+        return {};
+    }
+    const double d = static_cast<double>(bytes);
+    if (bytes >= 1024LL * 1024LL * 1024LL) {
+        return QStringLiteral("%1 GB").arg(QString::number(d / (1024.0 * 1024.0 * 1024.0), 'f', 2));
+    }
+    if (bytes >= 1024LL * 1024LL) {
+        return QStringLiteral("%1 MB").arg(QString::number(d / (1024.0 * 1024.0), 'f', 1));
+    }
+    if (bytes >= 1024LL) {
+        return QStringLiteral("%1 KB").arg(qRound(d / 1024.0));
+    }
+    return QStringLiteral("%1 B").arg(bytes);
+}
 
 QString getMpvString(mpv_handle *handle, const char *name)
 {
@@ -1646,6 +1665,127 @@ QVariantMap MpvController::queryPlaybackStats() const
     stats.insert(QStringLiteral("cacheDuration"), getMpvDouble(m_mpv.get(), "demuxer-cache-duration"));
     stats.insert(QStringLiteral("avSyncMs"), getMpvDouble(m_mpv.get(), "avsync") * 1000.0);
     return stats;
+}
+
+void MpvController::copyToClipboard(const QString &text) const
+{
+    if (auto *cb = QGuiApplication::clipboard()) {
+        cb->setText(text);
+    }
+}
+
+QVariantMap MpvController::queryMediaInfo() const
+{
+    QVariantMap info;
+    if (!m_mpv || !m_hasMedia) {
+        return info;
+    }
+
+    const QVariantMap stats = queryPlaybackStats();
+    const qint64 w = stats.value(QStringLiteral("videoWidth")).toLongLong();
+    const qint64 h = stats.value(QStringLiteral("videoHeight")).toLongLong();
+    const double fps = stats.value(QStringLiteral("containerFps")).toDouble() > 0.0
+        ? stats.value(QStringLiteral("containerFps")).toDouble()
+        : stats.value(QStringLiteral("videoFps")).toDouble();
+    const double vKbps = stats.value(QStringLiteral("videoBitrateKbps")).toDouble();
+    const double aKbps = stats.value(QStringLiteral("audioBitrateKbps")).toDouble();
+    const qint64 sampleRate = stats.value(QStringLiteral("audioSampleRate")).toLongLong();
+
+    qint64 rawBytes = 0;
+    const QFileInfo fi(m_currentPath);
+    if (fi.exists() && fi.isFile()) {
+        rawBytes = fi.size();
+    } else {
+        rawBytes = getMpvInt(m_mpv.get(), "file-size");
+    }
+
+    const QString fmt = stats.value(QStringLiteral("fileFormat")).toString().toUpper();
+    const QString sizeStr = formatByteSize(rawBytes);
+    const QString resStr = (w > 0 && h > 0) ? QStringLiteral("%1 × %2").arg(w).arg(h) : QString{};
+    const QString fpsStr = fps > 0.0 ? QStringLiteral("%1 fps").arg(QString::number(fps, 'f', 2)) : QString{};
+    const QString vBitStr = vKbps > 0.5 ? QStringLiteral("%1 kbps").arg(qRound(vKbps)) : QString{};
+    const QString aSrStr = sampleRate > 0 ? QStringLiteral("%1 Hz").arg(sampleRate) : QString{};
+    const QString aBitStr = aKbps > 0.5 ? QStringLiteral("%1 kbps").arg(qRound(aKbps)) : QString{};
+    const QString colorPrim = stats.value(QStringLiteral("colorPrimaries")).toString();
+    const QString colorTr = stats.value(QStringLiteral("colorTransfer")).toString();
+    const QString colorSpace = (!colorPrim.isEmpty() || !colorTr.isEmpty())
+        ? QStringLiteral("%1 / %2").arg(colorPrim.isEmpty() ? QStringLiteral("auto") : colorPrim,
+                                        colorTr.isEmpty() ? QStringLiteral("auto") : colorTr)
+        : QString{};
+
+    QStringList subLangs;
+    for (const QVariant &v : m_subtitleTracks) {
+        const QString title = v.toMap().value(QStringLiteral("title")).toString();
+        if (!title.isEmpty() && subLangs.size() < 4) {
+            subLangs.append(title);
+        }
+    }
+    QString subSummary = m_subtitleTracks.isEmpty()
+        ? QStringLiteral("None")
+        : QStringLiteral("%1 track(s): %2").arg(m_subtitleTracks.size()).arg(subLangs.join(QStringLiteral(", ")));
+    if (m_subtitleTracks.size() > 4) {
+        subSummary += QStringLiteral(" …");
+    }
+
+    const QString vCodec = stats.value(QStringLiteral("videoCodec")).toString();
+    const QString pixFmt = stats.value(QStringLiteral("pixelFormat")).toString();
+    const QString hwdec = stats.value(QStringLiteral("hwdecCurrent")).toString();
+    const QString aCodec = stats.value(QStringLiteral("audioCodec")).toString().toUpper();
+    const QString aCh = stats.value(QStringLiteral("audioChannels")).toString();
+
+    info.insert(QStringLiteral("title"), m_mediaTitle);
+    info.insert(QStringLiteral("path"), m_currentPath);
+    info.insert(QStringLiteral("fileFormat"), fmt.isEmpty() ? QStringLiteral("—") : fmt);
+    info.insert(QStringLiteral("fileSize"), sizeStr.isEmpty() ? QStringLiteral("Stream / Unknown") : sizeStr);
+    info.insert(QStringLiteral("duration"), formattedDuration());
+    info.insert(QStringLiteral("chaptersCount"), static_cast<int>(m_chapters.size()));
+    info.insert(QStringLiteral("isAudioOnly"), m_isAudioOnly);
+
+    info.insert(QStringLiteral("videoCodec"), vCodec.isEmpty() ? QStringLiteral("—") : vCodec);
+    info.insert(QStringLiteral("resolution"), resStr.isEmpty() ? QStringLiteral("—") : resStr);
+    info.insert(QStringLiteral("fps"), fpsStr.isEmpty() ? QStringLiteral("—") : fpsStr);
+    info.insert(QStringLiteral("videoBitrate"), vBitStr.isEmpty() ? QStringLiteral("—") : vBitStr);
+    info.insert(QStringLiteral("pixelFormat"), pixFmt.isEmpty() ? QStringLiteral("—") : pixFmt);
+    info.insert(QStringLiteral("colorSpace"), colorSpace.isEmpty() ? QStringLiteral("—") : colorSpace);
+    info.insert(QStringLiteral("hwdec"), hwdec.isEmpty() ? QStringLiteral("Software") : hwdec);
+
+    info.insert(QStringLiteral("audioCodec"), aCodec.isEmpty() ? QStringLiteral("—") : aCodec);
+    info.insert(QStringLiteral("audioChannels"), aCh.isEmpty() ? QStringLiteral("—") : aCh);
+    info.insert(QStringLiteral("audioSampleRate"), aSrStr.isEmpty() ? QStringLiteral("—") : aSrStr);
+    info.insert(QStringLiteral("audioBitrate"), aBitStr.isEmpty() ? QStringLiteral("—") : aBitStr);
+    info.insert(QStringLiteral("audioTrackCount"), static_cast<int>(m_audioTracks.size()));
+    info.insert(QStringLiteral("artist"), m_artist);
+    info.insert(QStringLiteral("album"), m_album);
+
+    info.insert(QStringLiteral("subtitleTrackCount"), static_cast<int>(m_subtitleTracks.size()));
+    info.insert(QStringLiteral("subtitleSummary"), subSummary);
+
+    QStringList lines;
+    lines << QStringLiteral("Title: %1").arg(m_mediaTitle)
+          << QStringLiteral("Location: %1").arg(m_currentPath)
+          << QStringLiteral("Container: %1  |  Size: %2  |  Duration: %3")
+                 .arg(info.value(QStringLiteral("fileFormat")).toString(),
+                      info.value(QStringLiteral("fileSize")).toString(),
+                      info.value(QStringLiteral("duration")).toString());
+    if (!m_isAudioOnly) {
+        lines << QStringLiteral("Video: %1  |  %2  |  %3  |  %4  |  %5 (%6)")
+                     .arg(info.value(QStringLiteral("videoCodec")).toString(),
+                          info.value(QStringLiteral("resolution")).toString(),
+                          info.value(QStringLiteral("fps")).toString(),
+                          info.value(QStringLiteral("pixelFormat")).toString(),
+                          info.value(QStringLiteral("videoBitrate")).toString(),
+                          info.value(QStringLiteral("hwdec")).toString());
+    }
+    lines << QStringLiteral("Audio (%1 track(s)): %2  |  %3  |  %4  |  %5")
+                 .arg(m_audioTracks.size())
+                 .arg(info.value(QStringLiteral("audioCodec")).toString(),
+                      info.value(QStringLiteral("audioChannels")).toString(),
+                      info.value(QStringLiteral("audioSampleRate")).toString(),
+                      info.value(QStringLiteral("audioBitrate")).toString());
+    lines << QStringLiteral("Subtitles: %1").arg(subSummary);
+    info.insert(QStringLiteral("summaryText"), lines.join(QLatin1Char('\n')));
+
+    return info;
 }
 
 QString MpvController::chapterTitleAt(double seconds) const
