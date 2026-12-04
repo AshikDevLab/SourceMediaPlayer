@@ -469,3 +469,47 @@ A living engineering study guide grounded directly in the **SourceMediaPlayer** 
 - **Relevant Files & Concepts**:
   - [`src/library/LibraryParser.hpp`](../src/library/LibraryParser.hpp), [`src/library/LibraryParser.cpp`](../src/library/LibraryParser.cpp), [`tests/test_library_store.cpp`](../tests/test_library_store.cpp)
   - Concepts: Regex token extraction, folder-assisted TV classification, format badge normalization.
+
+---
+
+## Phase 6 — Everyday Power & Creator Studio Upgrades
+
+### 31. How does `MpvController` expose cross-platform audio output device switching without breaking resets or platform abstractions?
+
+- **Concise Answer (20–30s)**:
+  > Instead of writing OS-specific PipeWire, PulseAudio, WASAPI, and CoreAudio enumerators, `MpvController` observes libmpv's unified `audio-device-list` and `audio-device` properties directly. When switching devices in Audio Studio or restoring settings on startup via `SettingsStore`, the chosen sink ID is applied asynchronously with `mpv_set_property_async`, while `resetAudioStudio()` resets only DSP effects (EQ/loudness/delay) so the user isn't unexpectedly kicked off their headphones.
+
+- **Deep-Dive & Trade-offs**:
+  - Observing `audio-device-list` ensures newly plugged Bluetooth or USB DAC devices appear automatically while keeping QML's `ComboBox` synchronized via `onActivated` to prevent feedback loops.
+
+- **Relevant Files & Concepts**:
+  - [`src/engine/MpvController.hpp`](../src/engine/MpvController.hpp), [`src/engine/MpvController.cpp`](../src/engine/MpvController.cpp), [`src/app/SettingsStore.cpp`](../src/app/SettingsStore.cpp), [`qml/panels/StudioDrawer.qml`](../qml/panels/StudioDrawer.qml)
+  - Concepts: Unified backend abstraction, async `libmpv` property observation, loop-safe QML `ComboBox` synchronization.
+
+---
+
+### 32. Why is `yt-dlp` format inspection in `StreamInspector` strictly opt-in rather than intercepting every opened URL?
+
+- **Concise Answer (20–30s)**:
+  > Inspecting full JSON metadata with `yt-dlp -J` takes ~1–3 seconds over the network before playback starts. Making `Fetch Qualities` explicitly opt-in inside `OpenUrlDialog` lets direct **Play Stream** start immediately at `bestvideo+bestaudio/best`, while users who want 4K vs. 720p or Audio-Only can inspect on demand over an async `QProcess` with a 20s timeout guard and pure `parseYtDlpJson()` height deduplication.
+
+- **Deep-Dive & Trade-offs**:
+  - `StreamInspector::parseYtDlpJson()` is completely pure and deterministic (separating JSON parsing/height bucketing/codec normalization from `QProcess`), allowing thorough offline unit testing without network calls.
+
+- **Relevant Files & Concepts**:
+  - [`src/media/StreamInspector.hpp`](../src/media/StreamInspector.hpp), [`src/media/StreamInspector.cpp`](../src/media/StreamInspector.cpp), [`qml/overlays/OpenUrlDialog.qml`](../qml/overlays/OpenUrlDialog.qml), [`tests/test_stream_inspector.cpp`](../tests/test_stream_inspector.cpp)
+  - Concepts: Opt-in async preflight, timeout-guarded `QProcess`, pure parser unit testing.
+
+---
+
+### 33. How does `ClipExporter` combine instant lossless video trimming with high-quality GIF, WebP, and audio exports?
+
+- **Concise Answer (20–30s)**:
+  > Lossless video cuts use our native C++20 `libavformat` remuxer for instant packet-level slicing without re-encoding. Animated GIF/WebP and MP3/FLAC creator exports require filtergraphs and encoders—especially FFmpeg's 2-stage `[s0]palettegen[p];[s1][p]paletteuse` filter for artifact-free GIF color quantization—so `exportCreatorClip()` shares the same input/range validation helper and dispatches those modes cleanly over `QtConcurrent` + `QProcess`.
+
+- **Deep-Dive & Trade-offs**:
+  - Running a custom `libavfilter` graph for Lanczos scaling + palettegen in C++ would add hundreds of lines of fragile graph plumbing compared to invoking FFmpeg's battle-tested filter pipeline for non-lossless creator formats while keeping `libavformat` for zero-copy video clips.
+
+- **Relevant Files & Concepts**:
+  - [`src/media/ClipExporter.hpp`](../src/media/ClipExporter.hpp), [`src/media/ClipExporter.cpp`](../src/media/ClipExporter.cpp), [`qml/overlays/ClipExportDialog.qml`](../qml/overlays/ClipExportDialog.qml), [`tests/test_clip_exporter.cpp`](../tests/test_clip_exporter.cpp)
+  - Concepts: Hybrid `libavformat` packet remux vs. FFmpeg `palettegen`/`paletteuse` filtergraphs, shared request validation.

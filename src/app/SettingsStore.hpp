@@ -42,11 +42,18 @@ public:
     [[nodiscard]] std::array<double, FilterBuilder::kEqBandCount> eqBands() const noexcept { return m_eqBands; }
     [[nodiscard]] bool loudnessNorm() const noexcept { return m_loudnessNorm; }
     [[nodiscard]] QString replayGainMode() const { return m_replayGainMode; }
+    [[nodiscard]] QString audioDevice() const { return m_audioDevice; }
     [[nodiscard]] QString shaderPreset() const { return m_shaderPreset; }
     [[nodiscard]] QString customShaderPath() const { return m_customShaderPath; }
     [[nodiscard]] bool deband() const noexcept { return m_deband; }
+    [[nodiscard]] bool deinterlace() const noexcept { return m_deinterlace; }
+    [[nodiscard]] QString toneMapping() const { return m_toneMapping; }
     [[nodiscard]] double subScale() const noexcept { return m_subScale; }
     [[nodiscard]] int subPos() const noexcept { return m_subPos; }
+    [[nodiscard]] QString subFont() const { return m_subFont; }
+    [[nodiscard]] QString subColor() const { return m_subColor; }
+    [[nodiscard]] double subBorderSize() const noexcept { return m_subBorderSize; }
+    [[nodiscard]] double subBackOpacity() const noexcept { return m_subBackOpacity; }
     [[nodiscard]] int windowWidth() const noexcept { return m_windowWidth; }
     [[nodiscard]] int windowHeight() const noexcept { return m_windowHeight; }
     [[nodiscard]] QString openSubtitlesApiKey() const { return m_openSubtitlesApiKey; }
@@ -79,11 +86,18 @@ private:
     std::array<double, FilterBuilder::kEqBandCount> m_eqBands{};
     bool m_loudnessNorm = false;
     QString m_replayGainMode = QStringLiteral("no");
+    QString m_audioDevice = QStringLiteral("auto");
     QString m_shaderPreset = QStringLiteral("none");
     QString m_customShaderPath;
     bool m_deband = false;
+    bool m_deinterlace = false;
+    QString m_toneMapping = QStringLiteral("auto");
     double m_subScale = 1.0;
     int m_subPos = 100;
+    QString m_subFont;
+    QString m_subColor = QStringLiteral("#FFFFFF");
+    double m_subBorderSize = 2.5;
+    double m_subBackOpacity = 0.0;
 
     int m_windowWidth = 1280;
     int m_windowHeight = 720;

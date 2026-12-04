@@ -54,10 +54,14 @@ class MpvController : public QObject {
     Q_PROPERTY(int hue READ hue WRITE setHue NOTIFY videoStudioChanged)
     Q_PROPERTY(QString aspectRatio READ aspectRatio WRITE setAspectRatio NOTIFY videoStudioChanged)
     Q_PROPERTY(double videoZoom READ videoZoom WRITE setVideoZoom NOTIFY videoStudioChanged)
+    Q_PROPERTY(double videoPanX READ videoPanX WRITE setVideoPanX NOTIFY videoStudioChanged)
+    Q_PROPERTY(double videoPanY READ videoPanY WRITE setVideoPanY NOTIFY videoStudioChanged)
     Q_PROPERTY(int videoRotate READ videoRotate WRITE setVideoRotate NOTIFY videoStudioChanged)
     Q_PROPERTY(bool flipHorizontal READ flipHorizontal WRITE setFlipHorizontal NOTIFY videoStudioChanged)
     Q_PROPERTY(bool flipVertical READ flipVertical WRITE setFlipVertical NOTIFY videoStudioChanged)
     Q_PROPERTY(bool deband READ deband WRITE setDeband NOTIFY videoStudioChanged)
+    Q_PROPERTY(bool deinterlace READ deinterlace WRITE setDeinterlace NOTIFY videoStudioChanged)
+    Q_PROPERTY(QString toneMapping READ toneMapping WRITE setToneMapping NOTIFY videoStudioChanged)
     Q_PROPERTY(QString shaderPreset READ shaderPreset WRITE setShaderPreset NOTIFY videoStudioChanged)
     Q_PROPERTY(QString customShaderPath READ customShaderPath NOTIFY videoStudioChanged)
 
@@ -67,11 +71,17 @@ class MpvController : public QObject {
     Q_PROPERTY(bool loudnessNorm READ loudnessNorm WRITE setLoudnessNorm NOTIFY audioStudioChanged)
     Q_PROPERTY(double audioDelay READ audioDelay WRITE setAudioDelay NOTIFY audioStudioChanged)
     Q_PROPERTY(QString replayGainMode READ replayGainMode WRITE setReplayGainMode NOTIFY audioStudioChanged)
+    Q_PROPERTY(QVariantList audioDevices READ audioDevices NOTIFY audioDevicesChanged)
+    Q_PROPERTY(QString activeAudioDevice READ activeAudioDevice WRITE setAudioDevice NOTIFY audioStudioChanged)
 
     // Subtitle Studio
     Q_PROPERTY(double subDelay READ subDelay WRITE setSubDelay NOTIFY subtitleStudioChanged)
     Q_PROPERTY(double subScale READ subScale WRITE setSubScale NOTIFY subtitleStudioChanged)
     Q_PROPERTY(int subPos READ subPos WRITE setSubPos NOTIFY subtitleStudioChanged)
+    Q_PROPERTY(QString subFont READ subFont WRITE setSubFont NOTIFY subtitleStudioChanged)
+    Q_PROPERTY(QString subColor READ subColor WRITE setSubColor NOTIFY subtitleStudioChanged)
+    Q_PROPERTY(double subBorderSize READ subBorderSize WRITE setSubBorderSize NOTIFY subtitleStudioChanged)
+    Q_PROPERTY(double subBackOpacity READ subBackOpacity WRITE setSubBackOpacity NOTIFY subtitleStudioChanged)
 
 public:
     explicit MpvController(QObject *parent = nullptr);
@@ -120,10 +130,14 @@ public:
     [[nodiscard]] int hue() const noexcept { return m_hue; }
     [[nodiscard]] QString aspectRatio() const { return m_aspectRatio; }
     [[nodiscard]] double videoZoom() const noexcept { return m_videoZoom; }
+    [[nodiscard]] double videoPanX() const noexcept { return m_videoPanX; }
+    [[nodiscard]] double videoPanY() const noexcept { return m_videoPanY; }
     [[nodiscard]] int videoRotate() const noexcept { return m_videoRotate; }
     [[nodiscard]] bool flipHorizontal() const noexcept { return m_flipHorizontal; }
     [[nodiscard]] bool flipVertical() const noexcept { return m_flipVertical; }
     [[nodiscard]] bool deband() const noexcept { return m_deband; }
+    [[nodiscard]] bool deinterlace() const noexcept { return m_deinterlace; }
+    [[nodiscard]] QString toneMapping() const { return m_toneMapping; }
     [[nodiscard]] QString shaderPreset() const { return m_shaderPreset; }
     [[nodiscard]] QString customShaderPath() const { return m_customShaderPath; }
 
@@ -133,11 +147,17 @@ public:
     [[nodiscard]] bool loudnessNorm() const noexcept { return m_loudnessNorm; }
     [[nodiscard]] double audioDelay() const noexcept { return m_audioDelay; }
     [[nodiscard]] QString replayGainMode() const { return m_replayGainMode; }
+    [[nodiscard]] QVariantList audioDevices() const { return m_audioDevices; }
+    [[nodiscard]] QString activeAudioDevice() const { return m_activeAudioDevice; }
 
     // Subtitle Studio getters
     [[nodiscard]] double subDelay() const noexcept { return m_subDelay; }
     [[nodiscard]] double subScale() const noexcept { return m_subScale; }
     [[nodiscard]] int subPos() const noexcept { return m_subPos; }
+    [[nodiscard]] QString subFont() const { return m_subFont; }
+    [[nodiscard]] QString subColor() const { return m_subColor; }
+    [[nodiscard]] double subBorderSize() const noexcept { return m_subBorderSize; }
+    [[nodiscard]] double subBackOpacity() const noexcept { return m_subBackOpacity; }
 
     [[nodiscard]] mpv_handle *rawHandle() const noexcept { return m_mpv.get(); }
     [[nodiscard]] void *nativeDisplay() const noexcept { return m_nativeDisplay; }
@@ -148,6 +168,8 @@ public:
 
     Q_INVOKABLE void notifyRenderContextReady();
     Q_INVOKABLE void notifyRenderContextReleased();
+    Q_INVOKABLE void setYtdlFormat(const QString &formatExpr);
+    Q_INVOKABLE void setYtDlpPath(const QString &binaryPath);
     Q_INVOKABLE void openMedia(const QString &source);
     Q_INVOKABLE void togglePlayPause();
     Q_INVOKABLE void setPaused(bool paused);
@@ -183,11 +205,15 @@ public:
     Q_INVOKABLE void setHue(int value);
     Q_INVOKABLE void setAspectRatio(const QString &ratio);
     Q_INVOKABLE void setVideoZoom(double zoom);
+    Q_INVOKABLE void setVideoPanX(double panX);
+    Q_INVOKABLE void setVideoPanY(double panY);
     Q_INVOKABLE void setVideoRotate(int degrees);
     Q_INVOKABLE void rotateClockwise();
     Q_INVOKABLE void setFlipHorizontal(bool flip);
     Q_INVOKABLE void setFlipVertical(bool flip);
     Q_INVOKABLE void setDeband(bool enabled);
+    Q_INVOKABLE void setDeinterlace(bool enabled);
+    Q_INVOKABLE void setToneMapping(const QString &mode);
     Q_INVOKABLE void setShaderPreset(const QString &preset);
     Q_INVOKABLE void setCustomShaderPath(const QString &path);
     Q_INVOKABLE void resetVideoStudio();
@@ -199,6 +225,7 @@ public:
     Q_INVOKABLE void setAudioDelay(double seconds);
     Q_INVOKABLE void adjustAudioDelay(double deltaSeconds);
     Q_INVOKABLE void setReplayGainMode(const QString &mode);
+    Q_INVOKABLE void setAudioDevice(const QString &deviceName);
     Q_INVOKABLE void resetAudioStudio();
 
     // Subtitle Studio controls
@@ -206,6 +233,10 @@ public:
     Q_INVOKABLE void adjustSubDelay(double deltaSeconds);
     Q_INVOKABLE void setSubScale(double scale);
     Q_INVOKABLE void setSubPos(int pos);
+    Q_INVOKABLE void setSubFont(const QString &fontFamily);
+    Q_INVOKABLE void setSubColor(const QString &hexColor);
+    Q_INVOKABLE void setSubBorderSize(double size);
+    Q_INVOKABLE void setSubBackOpacity(double opacity);
     Q_INVOKABLE void resetSubtitleStudio();
 
     Q_INVOKABLE QString takeScreenshot();
@@ -235,6 +266,7 @@ signals:
     void abLoopChanged();
     void videoStudioChanged();
     void audioStudioChanged();
+    void audioDevicesChanged();
     void subtitleStudioChanged();
     void fileLoaded();
     void mediaFinished();
@@ -260,7 +292,9 @@ private:
         Chapter,
         AbLoopA,
         AbLoopB,
-        Metadata
+        Metadata,
+        AudioDeviceList,
+        AudioDevice
     };
 
     static void onMpvWakeup(void *ctx);
@@ -272,11 +306,14 @@ private:
     void refreshTrackList();
     void refreshChapterList();
     void refreshMetadata();
+    void refreshAudioDevices();
     void refreshDisplayTitle();
     void applyAudioFilters();
     void applyVideoFilters();
     void setIntProp(const char *name, int value);
     void setDoubleProp(const char *name, double value);
+    void setFlagProp(const char *name, bool enabled);
+    void setStringProp(const char *name, const QString &value);
     [[nodiscard]] QString materializeShader(const QString &presetName) const;
 
     MpvHandlePtr m_mpv;
@@ -300,9 +337,11 @@ private:
     QString m_audioSpecSummary;
     QString m_pendingScreenshotPath;
     bool m_eofReached = false;
+    bool m_sawHttp403 = false;
     bool m_renderReady = false;
     bool m_needsVideoReinit = false;
     QString m_pendingMedia;
+    QString m_ytdlFormat = QStringLiteral("bestvideo+bestaudio/best");
     QVariantList m_audioTracks;
     QVariantList m_subtitleTracks;
     int m_activeAudioId = 0;
@@ -321,10 +360,14 @@ private:
     int m_hue = 0;
     QString m_aspectRatio = QStringLiteral("auto");
     double m_videoZoom = 0.0;
+    double m_videoPanX = 0.0;
+    double m_videoPanY = 0.0;
     int m_videoRotate = 0;
     bool m_flipHorizontal = false;
     bool m_flipVertical = false;
     bool m_deband = false;
+    bool m_deinterlace = false;
+    QString m_toneMapping = QStringLiteral("auto");
     QString m_shaderPreset = QStringLiteral("none");
     QString m_customShaderPath;
 
@@ -334,11 +377,17 @@ private:
     bool m_loudnessNorm = false;
     double m_audioDelay = 0.0;
     QString m_replayGainMode = QStringLiteral("no");
+    QVariantList m_audioDevices;
+    QString m_activeAudioDevice = QStringLiteral("auto");
 
     // Subtitle Studio state
     double m_subDelay = 0.0;
     double m_subScale = 1.0;
     int m_subPos = 100;
+    QString m_subFont;
+    QString m_subColor = QStringLiteral("#FFFFFF");
+    double m_subBorderSize = 2.5;
+    double m_subBackOpacity = 0.0;
 };
 
 } // namespace smp

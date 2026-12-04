@@ -11,6 +11,7 @@
 #include "media/AlbumArtProvider.hpp"
 #include "media/ClipExporter.hpp"
 #include "media/MediaInspector.hpp"
+#include "media/StreamInspector.hpp"
 #include "media/SubtitleSearchService.hpp"
 #include "media/ThumbnailProvider.hpp"
 
@@ -181,6 +182,12 @@ int main(int argc, char *argv[])
         0,
         "SubtitleSearchService",
         QStringLiteral("SubtitleSearchService is owned by the application."));
+    qmlRegisterUncreatableType<smp::StreamInspector>(
+        "SourceMediaPlayer",
+        1,
+        0,
+        "StreamInspector",
+        QStringLiteral("StreamInspector is owned by the application."));
 
     // Declare controllers before engine so QML/VideoSurface/mpv_render_context
     // and adaptors unwind before MpvController tears down mpv_handle.
@@ -207,6 +214,16 @@ int main(int argc, char *argv[])
     }
     smp::WindowController windowController;
     smp::ClipExporter clipExporter;
+    smp::StreamInspector streamInspector;
+    const QString initialYtDlp = smp::StreamInspector::resolveYtDlpBinary();
+    if (!initialYtDlp.isEmpty()) {
+        mpvController.setYtDlpPath(initialYtDlp);
+    }
+    QObject::connect(
+        &streamInspector,
+        &smp::StreamInspector::ytDlpUpdated,
+        &mpvController,
+        &smp::MpvController::setYtDlpPath);
     smp::SubtitleSearchService subtitleSearchService;
     smp::SettingsStore settingsStore;
     smp::HotkeyStore hotkeyStore;
@@ -232,6 +249,7 @@ int main(int argc, char *argv[])
         {QStringLiteral("clipExporter"), QVariant::fromValue(&clipExporter)},
         {QStringLiteral("settingsStore"), QVariant::fromValue(&settingsStore)},
         {QStringLiteral("hotkeyStore"), QVariant::fromValue(&hotkeyStore)},
+        {QStringLiteral("streamInspector"), QVariant::fromValue(&streamInspector)},
         {QStringLiteral("subtitleSearchService"), QVariant::fromValue(&subtitleSearchService)}
     });
 

@@ -1,6 +1,7 @@
 #include "engine/MpvController.hpp"
 
 #include <QByteArray>
+#include <QColor>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -228,6 +229,35 @@ QString collectUserMpvScripts()
     return paths.join(QDir::listSeparator());
 }
 
+QString detectYtDlpJsRuntime()
+{
+    if (!QStandardPaths::findExecutable(QStringLiteral("deno")).isEmpty()) {
+        // yt-dlp enables deno by default when present on PATH.
+        return {};
+    }
+
+    const QString nodeInPath = QStandardPaths::findExecutable(QStringLiteral("node"));
+    if (!nodeInPath.isEmpty()) {
+        return QStringLiteral("node:%1").arg(nodeInPath);
+    }
+
+    const QDir nvmVersions(QDir::homePath() + QStringLiteral("/.nvm/versions/node"));
+    if (nvmVersions.exists()) {
+        const QFileInfoList dirs = nvmVersions.entryInfoList(
+            QDir::Dirs | QDir::NoDotAndDotDot,
+            QDir::Name | QDir::Reversed);
+        for (const QFileInfo &dir : dirs) {
+            const QString candidate = dir.absoluteFilePath() + QStringLiteral("/bin/node");
+            const QFileInfo binInfo(candidate);
+            if (binInfo.exists() && binInfo.isFile() && binInfo.isExecutable()) {
+                return QStringLiteral("node:%1").arg(candidate);
+            }
+        }
+    }
+
+    return {};
+}
+
 void observeMpvProp(mpv_handle *handle, const char *name, mpv_format format, std::uint64_t id)
 {
     if (handle != nullptr) {
@@ -259,6 +289,11 @@ MpvController::MpvController(QObject *parent)
     setMpvOption(m_mpv.get(), "audio-pitch-correction", "yes");
     setMpvOption(m_mpv.get(), "volume-max", "200");
     setMpvOption(m_mpv.get(), "ytdl", "yes");
+    const QString jsRuntime = detectYtDlpJsRuntime();
+    if (!jsRuntime.isEmpty()) {
+        const QByteArray rawOptUtf8 = QStringLiteral("js-runtimes=%1").arg(jsRuntime).toUtf8();
+        setMpvOption(m_mpv.get(), "ytdl-raw-options", rawOptUtf8.constData());
+    }
     setMpvOption(m_mpv.get(), "terminal", "no");
     setMpvOption(m_mpv.get(), "msg-level", "all=warn");
 
@@ -295,7 +330,10 @@ MpvController::MpvController(QObject *parent)
     observeMpvProp(m_mpv.get(), "ab-loop-a", MPV_FORMAT_DOUBLE, static_cast<std::uint64_t>(ObservedProp::AbLoopA));
     observeMpvProp(m_mpv.get(), "ab-loop-b", MPV_FORMAT_DOUBLE, static_cast<std::uint64_t>(ObservedProp::AbLoopB));
     observeMpvProp(m_mpv.get(), "metadata", MPV_FORMAT_NONE, static_cast<std::uint64_t>(ObservedProp::Metadata));
+    observeMpvProp(m_mpv.get(), "audio-device-list", MPV_FORMAT_NONE, static_cast<std::uint64_t>(ObservedProp::AudioDeviceList));
+    observeMpvProp(m_mpv.get(), "audio-device", MPV_FORMAT_STRING, static_cast<std::uint64_t>(ObservedProp::AudioDevice));
 
+    refreshAudioDevices();
     mpv_set_wakeup_callback(m_mpv.get(), &MpvController::onMpvWakeup, this);
 }
 
@@ -362,6 +400,39 @@ void MpvController::notifyRenderContextReleased()
     }
 }
 
+void MpvController::setYtdlFormat(const QString &formatExpr)
+{
+    const QString cleaned = formatExpr.trimmed().isEmpty()
+        ? QStringLiteral("bestvideo+bestaudio/best")
+        : formatExpr.trimmed();
+    if (m_ytdlFormat == cleaned) {
+        return;
+    }
+    m_ytdlFormat = cleaned;
+    if (m_mpv) {
+        const QByteArray utf8 = cleaned.toUtf8();
+        mpv_set_property_string(m_mpv.get(), "ytdl-format", utf8.constData());
+    }
+}
+
+void MpvController::setYtDlpPath(const QString &binaryPath)
+{
+    if (!m_mpv) {
+        return;
+    }
+    const QString cleaned = binaryPath.trimmed();
+    if (cleaned.isEmpty()) {
+        return;
+    }
+    const QFileInfo info(cleaned);
+    if (!info.exists() || !info.isFile()) {
+        return;
+    }
+    const QByteArray optUtf8 =
+        QStringLiteral("ytdl_hook-ytdl_path=%1").arg(info.absoluteFilePath()).toUtf8();
+    mpv_set_property_string(m_mpv.get(), "script-opts", optUtf8.constData());
+}
+
 void MpvController::openMedia(const QString &source)
 {
     if (!m_mpv) {
@@ -393,6 +464,7 @@ void MpvController::startPlayback(const QString &resolvedSource)
         return;
     }
 
+    m_sawHttp403 = false;
     clearAbLoop();
 
     const QByteArray utf8 = resolvedSource.toUtf8();
@@ -769,6 +841,25 @@ void MpvController::setDoubleProp(const char *name, double value)
     mpv_set_property_async(m_mpv.get(), 0, name, MPV_FORMAT_DOUBLE, &v);
 }
 
+void MpvController::setFlagProp(const char *name, bool enabled)
+{
+    if (!m_mpv) {
+        return;
+    }
+    int flag = enabled ? 1 : 0;
+    mpv_set_property_async(m_mpv.get(), 0, name, MPV_FORMAT_FLAG, &flag);
+}
+
+void MpvController::setStringProp(const char *name, const QString &value)
+{
+    if (!m_mpv) {
+        return;
+    }
+    const QByteArray utf8 = value.toUtf8();
+    const char *raw = utf8.constData();
+    mpv_set_property_async(m_mpv.get(), 0, name, MPV_FORMAT_STRING, &raw);
+}
+
 void MpvController::setBrightness(int value)
 {
     const int clamped = std::clamp(value, -100, 100);
@@ -855,6 +946,34 @@ void MpvController::setVideoZoom(double zoom)
     emit videoStudioChanged();
 }
 
+void MpvController::setVideoPanX(double panX)
+{
+    if (!std::isfinite(panX)) {
+        return;
+    }
+    const double clamped = std::clamp(panX, -1.0, 1.0);
+    if (qFuzzyCompare(2.0 + m_videoPanX, 2.0 + clamped)) {
+        return;
+    }
+    m_videoPanX = clamped;
+    setDoubleProp("video-pan-x", clamped);
+    emit videoStudioChanged();
+}
+
+void MpvController::setVideoPanY(double panY)
+{
+    if (!std::isfinite(panY)) {
+        return;
+    }
+    const double clamped = std::clamp(panY, -1.0, 1.0);
+    if (qFuzzyCompare(2.0 + m_videoPanY, 2.0 + clamped)) {
+        return;
+    }
+    m_videoPanY = clamped;
+    setDoubleProp("video-pan-y", clamped);
+    emit videoStudioChanged();
+}
+
 void MpvController::setVideoRotate(int degrees)
 {
     const int normalized = ((degrees % 360) + 360) % 360;
@@ -898,10 +1017,33 @@ void MpvController::setDeband(bool enabled)
         return;
     }
     m_deband = enabled;
-    if (m_mpv) {
-        int flag = enabled ? 1 : 0;
-        mpv_set_property_async(m_mpv.get(), 0, "deband", MPV_FORMAT_FLAG, &flag);
+    setFlagProp("deband", enabled);
+    emit videoStudioChanged();
+}
+
+void MpvController::setDeinterlace(bool enabled)
+{
+    if (m_deinterlace == enabled) {
+        return;
     }
+    m_deinterlace = enabled;
+    setFlagProp("deinterlace", enabled);
+    emit videoStudioChanged();
+}
+
+void MpvController::setToneMapping(const QString &mode)
+{
+    const QString cleaned = mode.trimmed().toLower();
+    const QString normalized = (cleaned == QLatin1String("bt.2446a")
+                                || cleaned == QLatin1String("hable")
+                                || cleaned == QLatin1String("clip"))
+        ? cleaned
+        : QStringLiteral("auto");
+    if (m_toneMapping == normalized) {
+        return;
+    }
+    m_toneMapping = normalized;
+    setStringProp("tone-mapping", normalized);
     emit videoStudioChanged();
 }
 
@@ -1006,10 +1148,14 @@ void MpvController::resetVideoStudio()
     m_hue = 0;
     m_aspectRatio = QStringLiteral("auto");
     m_videoZoom = 0.0;
+    m_videoPanX = 0.0;
+    m_videoPanY = 0.0;
     m_videoRotate = 0;
     m_flipHorizontal = false;
     m_flipVertical = false;
     m_deband = false;
+    m_deinterlace = false;
+    m_toneMapping = QStringLiteral("auto");
     m_shaderPreset = QStringLiteral("none");
     m_customShaderPath.clear();
 
@@ -1019,14 +1165,15 @@ void MpvController::resetVideoStudio()
         setIntProp("saturation", 0);
         setIntProp("gamma", 0);
         setIntProp("hue", 0);
-        const char *autoAspect = "-1";
-        mpv_set_property_async(m_mpv.get(), 0, "video-aspect-override", MPV_FORMAT_STRING, &autoAspect);
+        setStringProp("video-aspect-override", QStringLiteral("-1"));
         setDoubleProp("video-zoom", 0.0);
+        setDoubleProp("video-pan-x", 0.0);
+        setDoubleProp("video-pan-y", 0.0);
         setIntProp("video-rotate", 0);
-        int debandFlag = 0;
-        mpv_set_property_async(m_mpv.get(), 0, "deband", MPV_FORMAT_FLAG, &debandFlag);
-        const char *emptyStr = "";
-        mpv_set_property_async(m_mpv.get(), 0, "glsl-shaders", MPV_FORMAT_STRING, &emptyStr);
+        setFlagProp("deband", false);
+        setFlagProp("deinterlace", false);
+        setStringProp("tone-mapping", QStringLiteral("auto"));
+        setStringProp("glsl-shaders", QString{});
         applyVideoFilters();
     }
 
@@ -1124,11 +1271,18 @@ void MpvController::setReplayGainMode(const QString &mode)
     }
 
     m_replayGainMode = normalized;
-    if (m_mpv) {
-        const QByteArray val = normalized.toUtf8();
-        const char *raw = val.constData();
-        mpv_set_property_async(m_mpv.get(), 0, "replaygain", MPV_FORMAT_STRING, &raw);
+    setStringProp("replaygain", normalized);
+    emit audioStudioChanged();
+}
+
+void MpvController::setAudioDevice(const QString &deviceName)
+{
+    const QString cleaned = deviceName.trimmed().isEmpty() ? QStringLiteral("auto") : deviceName.trimmed();
+    if (m_activeAudioDevice == cleaned) {
+        return;
     }
+    m_activeAudioDevice = cleaned;
+    setStringProp("audio-device", cleaned);
     emit audioStudioChanged();
 }
 
@@ -1194,15 +1348,81 @@ void MpvController::setSubPos(int pos)
     emit subtitleStudioChanged();
 }
 
+void MpvController::setSubFont(const QString &fontFamily)
+{
+    const QString cleaned = fontFamily.trimmed();
+    if (m_subFont == cleaned) {
+        return;
+    }
+    m_subFont = cleaned;
+    setStringProp("sub-font", cleaned);
+    emit subtitleStudioChanged();
+}
+
+void MpvController::setSubColor(const QString &hexColor)
+{
+    const QString cleaned = hexColor.trimmed();
+    const QColor parsed(cleaned);
+    const QString normalized = parsed.isValid()
+        ? parsed.name(QColor::HexRgb).toUpper()
+        : QStringLiteral("#FFFFFF");
+    if (m_subColor == normalized) {
+        return;
+    }
+    m_subColor = normalized;
+    setStringProp("sub-color", normalized);
+    emit subtitleStudioChanged();
+}
+
+void MpvController::setSubBorderSize(double size)
+{
+    if (!std::isfinite(size)) {
+        return;
+    }
+    const double clamped = std::clamp(size, 0.0, 6.0);
+    if (qFuzzyCompare(1.0 + m_subBorderSize, 1.0 + clamped)) {
+        return;
+    }
+    m_subBorderSize = clamped;
+    setDoubleProp("sub-border-size", clamped);
+    emit subtitleStudioChanged();
+}
+
+void MpvController::setSubBackOpacity(double opacity)
+{
+    if (!std::isfinite(opacity)) {
+        return;
+    }
+    const double clamped = std::clamp(opacity, 0.0, 1.0);
+    if (qFuzzyCompare(1.0 + m_subBackOpacity, 1.0 + clamped)) {
+        return;
+    }
+    m_subBackOpacity = clamped;
+    const int alpha = static_cast<int>(std::lround(clamped * 255.0));
+    const QString argb = QStringLiteral("#%1000000")
+                             .arg(alpha, 2, 16, QLatin1Char('0'))
+                             .toUpper();
+    setStringProp("sub-back-color", argb);
+    emit subtitleStudioChanged();
+}
+
 void MpvController::resetSubtitleStudio()
 {
     m_subDelay = 0.0;
     m_subScale = 1.0;
     m_subPos = 100;
+    m_subFont.clear();
+    m_subColor = QStringLiteral("#FFFFFF");
+    m_subBorderSize = 2.5;
+    m_subBackOpacity = 0.0;
     if (m_mpv) {
         setDoubleProp("sub-delay", 0.0);
         setDoubleProp("sub-scale", 1.0);
         setIntProp("sub-pos", 100);
+        setStringProp("sub-font", QString{});
+        setStringProp("sub-color", m_subColor);
+        setDoubleProp("sub-border-size", 2.5);
+        setStringProp("sub-back-color", QStringLiteral("#00000000"));
     }
     emit subtitleStudioChanged();
 }
@@ -1417,8 +1637,14 @@ void MpvController::processEvents()
         case MPV_EVENT_END_FILE: {
             const auto *endFile = static_cast<const mpv_event_end_file *>(event->data);
             if (endFile != nullptr && endFile->reason == MPV_END_FILE_REASON_ERROR) {
-                const char *errStr = mpv_error_string(endFile->error);
-                emit playbackError(QStringLiteral("Playback error: %1").arg(QString::fromUtf8(errStr)));
+                if (m_sawHttp403) {
+                    m_sawHttp403 = false;
+                    emit playbackError(QStringLiteral(
+                        "Stream blocked (HTTP 403) — click Update yt-dlp in Open URL (Ctrl+U)."));
+                } else {
+                    const char *errStr = mpv_error_string(endFile->error);
+                    emit playbackError(QStringLiteral("Playback error: %1").arg(QString::fromUtf8(errStr)));
+                }
             }
             break;
         }
@@ -1427,6 +1653,9 @@ void MpvController::processEvents()
             if (msg != nullptr && msg->text != nullptr) {
                 const QByteArray text = QByteArray(msg->text).trimmed();
                 if (!text.isEmpty()) {
+                    if (text.contains("HTTP error 403") || text.contains("403 Forbidden")) {
+                        m_sawHttp403 = true;
+                    }
                     qWarning("[mpv/%s] %s",
                              msg->prefix != nullptr ? msg->prefix : "core",
                              text.constData());
@@ -1466,6 +1695,8 @@ void MpvController::handlePropertyChange(const mpv_event_property *prop, std::ui
             emit abLoopChanged();
         } else if (propId == ObservedProp::Metadata) {
             refreshMetadata();
+        } else if (propId == ObservedProp::AudioDeviceList) {
+            refreshAudioDevices();
         } else if (propId == ObservedProp::Aid && m_activeAudioId != 0) {
             m_activeAudioId = 0;
             emit activeTracksChanged();
@@ -1642,6 +1873,112 @@ void MpvController::handlePropertyChange(const mpv_event_property *prop, std::ui
     case ObservedProp::Metadata:
         refreshMetadata();
         break;
+    case ObservedProp::AudioDeviceList:
+        refreshAudioDevices();
+        break;
+    case ObservedProp::AudioDevice: {
+        const char *str = *static_cast<const char *const *>(prop->data);
+        const QString dev = (str != nullptr && std::strlen(str) > 0)
+            ? QString::fromUtf8(str)
+            : QStringLiteral("auto");
+        if (m_activeAudioDevice != dev) {
+            m_activeAudioDevice = dev;
+            emit audioStudioChanged();
+        }
+        break;
+    }
+    }
+}
+
+void MpvController::refreshAudioDevices()
+{
+    if (!m_mpv) {
+        return;
+    }
+
+    struct RawDevice {
+        QString id;
+        QString label;
+    };
+    QList<RawDevice> rawDevices;
+
+    MpvNodeGuard guard;
+    if (mpv_get_property(m_mpv.get(), "audio-device-list", MPV_FORMAT_NODE, &guard.node) >= 0
+        && guard.node.format == MPV_FORMAT_NODE_ARRAY
+        && guard.node.u.list != nullptr) {
+        const mpv_node_list *arr = guard.node.u.list;
+        for (int i = 0; i < arr->num; ++i) {
+            const mpv_node &item = arr->values[i];
+            if (item.format != MPV_FORMAT_NODE_MAP || item.u.list == nullptr) {
+                continue;
+            }
+            const mpv_node_list *map = item.u.list;
+            const QString id = nodeToString(findMapValue(map, "name")).trimmed();
+            if (id.isEmpty()) {
+                continue;
+            }
+            QString desc = nodeToString(findMapValue(map, "description")).trimmed();
+            if (id == QLatin1String("auto") && (desc.isEmpty() || desc == QLatin1String("Autoselect device"))) {
+                desc = QStringLiteral("System Default (Auto)");
+            } else if (desc.isEmpty()) {
+                desc = id;
+            }
+            rawDevices.append({id, desc});
+        }
+    }
+
+    auto hasPrefix = [&rawDevices](const QLatin1String prefix) {
+        return std::any_of(rawDevices.cbegin(), rawDevices.cend(), [prefix](const RawDevice &dev) {
+            return dev.id.startsWith(prefix);
+        });
+    };
+
+    QString preferredPrefix;
+    if (hasPrefix(QLatin1String("pipewire/"))) {
+        preferredPrefix = QStringLiteral("pipewire/");
+    } else if (hasPrefix(QLatin1String("pulse/"))) {
+        preferredPrefix = QStringLiteral("pulse/");
+    } else if (hasPrefix(QLatin1String("wasapi/"))) {
+        preferredPrefix = QStringLiteral("wasapi/");
+    } else if (hasPrefix(QLatin1String("coreaudio/"))) {
+        preferredPrefix = QStringLiteral("coreaudio/");
+    }
+
+    // Upgrade legacy saved pulse/ device to matching pipewire/ sink when PipeWire is primary.
+    if (preferredPrefix == QLatin1String("pipewire/")
+        && m_activeAudioDevice.startsWith(QLatin1String("pulse/"))) {
+        const QString upgraded = QStringLiteral("pipewire/") + m_activeAudioDevice.mid(6);
+        const bool exists = std::any_of(rawDevices.cbegin(), rawDevices.cend(), [&upgraded](const RawDevice &d) {
+            return d.id == upgraded;
+        });
+        if (exists) {
+            setAudioDevice(upgraded);
+        }
+    }
+
+    QVariantList devices;
+    devices.append(QVariantMap{
+        {QStringLiteral("id"), QStringLiteral("auto")},
+        {QStringLiteral("label"), QStringLiteral("System Default (Auto)")}
+    });
+
+    for (const RawDevice &dev : rawDevices) {
+        if (dev.id == QLatin1String("auto")) {
+            continue;
+        }
+        const bool matchesPreferred = preferredPrefix.isEmpty() || dev.id.startsWith(preferredPrefix);
+        if (!matchesPreferred && dev.id != m_activeAudioDevice) {
+            continue;
+        }
+        QVariantMap entry;
+        entry.insert(QStringLiteral("id"), dev.id);
+        entry.insert(QStringLiteral("label"), dev.label);
+        devices.append(entry);
+    }
+
+    if (m_audioDevices != devices) {
+        m_audioDevices = std::move(devices);
+        emit audioDevicesChanged();
     }
 }
 

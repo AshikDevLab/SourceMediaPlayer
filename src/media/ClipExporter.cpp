@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QProcess>
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QStringList>
@@ -66,6 +67,52 @@ bool setFailure(QString *errorOut, const QString &message)
     return false;
 }
 
+QString normalizeExportMode(const QString &mode)
+{
+    const QString cleaned = mode.trimmed().toLower();
+    if (cleaned == QLatin1String("gif")
+        || cleaned == QLatin1String("webp")
+        || cleaned == QLatin1String("mp3")
+        || cleaned == QLatin1String("flac")) {
+        return cleaned;
+    }
+    return QStringLiteral("lossless");
+}
+
+bool validateExportRequest(
+    const QString &inputPath,
+    const QString &cleanedOut,
+    double startSec,
+    double endSec,
+    QString *errorOut)
+{
+    if (!isLocalReadableFile(inputPath)) {
+        return setFailure(errorOut, QStringLiteral("Source file is missing or not a local file."));
+    }
+
+    if (cleanedOut.isEmpty()) {
+        return setFailure(errorOut, QStringLiteral("Output file path is empty."));
+    }
+
+    const QFileInfo inInfo(inputPath);
+    const QFileInfo outInfo(cleanedOut);
+    if (inInfo.absoluteFilePath() == outInfo.absoluteFilePath()
+        || (!inInfo.canonicalFilePath().isEmpty()
+            && inInfo.canonicalFilePath() == outInfo.canonicalFilePath())) {
+        return setFailure(errorOut, QStringLiteral("Output path must differ from the source file."));
+    }
+
+    if (!std::isfinite(startSec) || !std::isfinite(endSec) || startSec < 0.0 || endSec <= startSec + 0.05) {
+        return setFailure(errorOut, QStringLiteral("End time must be greater than start time."));
+    }
+
+    if (!outInfo.dir().exists() && !QDir().mkpath(outInfo.dir().absolutePath())) {
+        return setFailure(errorOut, QStringLiteral("Unable to create output directory."));
+    }
+
+    return true;
+}
+
 } // namespace
 
 ClipExporter::ClipExporter(QObject *parent)
@@ -81,7 +128,11 @@ ClipExporter::~ClipExporter()
     }
 }
 
-QString ClipExporter::suggestOutputPath(const QString &inputPath, double startSec, double endSec)
+QString ClipExporter::suggestOutputPath(
+    const QString &inputPath,
+    double startSec,
+    double endSec,
+    const QString &mode)
 {
     QString outDir = QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
     if (outDir.isEmpty()) {
@@ -96,26 +147,36 @@ QString ClipExporter::suggestOutputPath(const QString &inputPath, double startSe
         baseName = QStringLiteral("clip");
     }
 
-    static const QStringList kMuxableExtensions = {
-        QStringLiteral("mkv"), QStringLiteral("mp4"), QStringLiteral("mov"),
-        QStringLiteral("webm"), QStringLiteral("m4v"), QStringLiteral("ts"),
-        QStringLiteral("mp3"), QStringLiteral("flac"), QStringLiteral("m4a"),
-        QStringLiteral("ogg"), QStringLiteral("opus"), QStringLiteral("wav")
-    };
-    const QString srcExt = info.suffix().toLower();
-    const QString ext = kMuxableExtensions.contains(srcExt) ? srcExt : QStringLiteral("mkv");
+    const QString normalizedMode = normalizeExportMode(mode);
+    QString ext;
+    if (normalizedMode != QLatin1String("lossless")) {
+        ext = normalizedMode;
+    } else {
+        static const QStringList kMuxableExtensions = {
+            QStringLiteral("mkv"), QStringLiteral("mp4"), QStringLiteral("mov"),
+            QStringLiteral("webm"), QStringLiteral("m4v"), QStringLiteral("ts"),
+            QStringLiteral("mp3"), QStringLiteral("flac"), QStringLiteral("m4a"),
+            QStringLiteral("ogg"), QStringLiteral("opus"), QStringLiteral("wav")
+        };
+        const QString srcExt = info.suffix().toLower();
+        ext = kMuxableExtensions.contains(srcExt) ? srcExt : QStringLiteral("mkv");
+    }
 
-    const QString fileName = QStringLiteral("%1_clip_%2_to_%3.%4")
-                                 .arg(baseName, formatClipStamp(startSec), formatClipStamp(endSec), ext);
+    const QString suffix = normalizedMode == QLatin1String("lossless")
+        ? QStringLiteral("clip")
+        : normalizedMode;
+    const QString fileName = QStringLiteral("%1_%2_%3_to_%4.%5")
+                                 .arg(baseName, suffix, formatClipStamp(startSec), formatClipStamp(endSec), ext);
     return QDir(outDir).filePath(fileName);
 }
 
 QString ClipExporter::suggestOutputPathFor(
     const QString &inputPath,
     double startSec,
-    double endSec) const
+    double endSec,
+    const QString &mode) const
 {
-    return suggestOutputPath(inputPath, startSec, endSec);
+    return suggestOutputPath(inputPath, startSec, endSec, mode);
 }
 
 bool ClipExporter::startExport(
@@ -124,6 +185,25 @@ bool ClipExporter::startExport(
     double startSec,
     double endSec)
 {
+    return startExportEx(
+        inputPath,
+        outputPath,
+        startSec,
+        endSec,
+        QStringLiteral("lossless"),
+        640,
+        15);
+}
+
+bool ClipExporter::startExportEx(
+    const QString &inputPath,
+    const QString &outputPath,
+    double startSec,
+    double endSec,
+    const QString &mode,
+    int maxWidth,
+    int fps)
+{
     if (m_exporting) {
         return false;
     }
@@ -131,11 +211,11 @@ bool ClipExporter::startExport(
     m_exporting = true;
     emit exportingChanged();
 
-    m_watcher.setFuture(QtConcurrent::run([inputPath, outputPath, startSec, endSec]() {
+    m_watcher.setFuture(QtConcurrent::run([inputPath, outputPath, startSec, endSec, mode, maxWidth, fps]() {
         ClipExportResult result;
         result.outputPath = outputPath;
-        result.success = exportLosslessClip(
-            inputPath, outputPath, startSec, endSec, &result.errorMessage);
+        result.success = exportCreatorClip(
+            inputPath, outputPath, startSec, endSec, mode, maxWidth, fps, &result.errorMessage);
         return result;
     }));
 
@@ -168,30 +248,12 @@ bool ClipExporter::exportLosslessClip(
     double endSec,
     QString *errorOut)
 {
-    if (!isLocalReadableFile(inputPath)) {
-        return setFailure(errorOut, QStringLiteral("Source file is missing or not a local file."));
-    }
-
     const QString cleanedOut = outputPath.trimmed();
-    if (cleanedOut.isEmpty()) {
-        return setFailure(errorOut, QStringLiteral("Output file path is empty."));
+    if (!validateExportRequest(inputPath, cleanedOut, startSec, endSec, errorOut)) {
+        return false;
     }
 
-    const QFileInfo inInfo(inputPath);
     const QFileInfo outInfo(cleanedOut);
-    if (inInfo.absoluteFilePath() == outInfo.absoluteFilePath()
-        || (!inInfo.canonicalFilePath().isEmpty()
-            && inInfo.canonicalFilePath() == outInfo.canonicalFilePath())) {
-        return setFailure(errorOut, QStringLiteral("Output path must differ from the source file."));
-    }
-
-    if (!std::isfinite(startSec) || !std::isfinite(endSec) || startSec < 0.0 || endSec <= startSec + 0.05) {
-        return setFailure(errorOut, QStringLiteral("End time must be greater than start time."));
-    }
-
-    if (!outInfo.dir().exists() && !QDir().mkpath(outInfo.dir().absolutePath())) {
-        return setFailure(errorOut, QStringLiteral("Unable to create output directory."));
-    }
 
     const QByteArray inUtf8 = inputPath.toUtf8();
     AVFormatContext *rawIn = nullptr;
@@ -407,6 +469,92 @@ bool ClipExporter::exportLosslessClip(
         return setFailure(
             errorOut,
             QStringLiteral("Failed to finalize clip container: %1").arg(ffmpegErrorString(trailerRes)));
+    }
+
+    return true;
+}
+
+bool ClipExporter::exportCreatorClip(
+    const QString &inputPath,
+    const QString &outputPath,
+    double startSec,
+    double endSec,
+    const QString &mode,
+    int maxWidth,
+    int fps,
+    QString *errorOut)
+{
+    const QString normalizedMode = normalizeExportMode(mode);
+    if (normalizedMode == QLatin1String("lossless")) {
+        return exportLosslessClip(inputPath, outputPath, startSec, endSec, errorOut);
+    }
+
+    const QString cleanedOut = outputPath.trimmed();
+    if (!validateExportRequest(inputPath, cleanedOut, startSec, endSec, errorOut)) {
+        return false;
+    }
+
+    const QString ffmpegExe = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+    if (ffmpegExe.isEmpty()) {
+        return setFailure(errorOut, QStringLiteral("ffmpeg executable not found in PATH."));
+    }
+
+    const int safeWidth = std::clamp(maxWidth, 240, 1920);
+    const int safeFps = std::clamp(fps, 5, 30);
+
+    QStringList args = {
+        QStringLiteral("-y"),
+        QStringLiteral("-v"), QStringLiteral("error"),
+        QStringLiteral("-ss"), QString::number(startSec, 'f', 3),
+        QStringLiteral("-to"), QString::number(endSec, 'f', 3),
+        QStringLiteral("-i"), inputPath
+    };
+
+    if (normalizedMode == QLatin1String("gif")) {
+        const QString vf = QStringLiteral(
+            "fps=%1,scale='min(%2,iw)':-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse")
+                               .arg(safeFps)
+                               .arg(safeWidth);
+        args << QStringLiteral("-an")
+             << QStringLiteral("-vf") << vf
+             << QStringLiteral("-loop") << QStringLiteral("0");
+    } else if (normalizedMode == QLatin1String("webp")) {
+        const QString vf = QStringLiteral("fps=%1,scale='min(%2,iw)':-1:flags=lanczos")
+                               .arg(safeFps)
+                               .arg(safeWidth);
+        args << QStringLiteral("-an")
+             << QStringLiteral("-vf") << vf
+             << QStringLiteral("-c:v") << QStringLiteral("libwebp")
+             << QStringLiteral("-lossless") << QStringLiteral("0")
+             << QStringLiteral("-q:v") << QStringLiteral("75")
+             << QStringLiteral("-loop") << QStringLiteral("0");
+    } else if (normalizedMode == QLatin1String("mp3")) {
+        args << QStringLiteral("-vn")
+             << QStringLiteral("-c:a") << QStringLiteral("libmp3lame")
+             << QStringLiteral("-q:a") << QStringLiteral("2");
+    } else if (normalizedMode == QLatin1String("flac")) {
+        args << QStringLiteral("-vn")
+             << QStringLiteral("-c:a") << QStringLiteral("flac");
+    }
+
+    args << cleanedOut;
+
+    QProcess proc;
+    proc.start(ffmpegExe, args);
+    if (!proc.waitForFinished(180000)) {
+        proc.kill();
+        proc.waitForFinished(2000);
+        QFile::remove(cleanedOut);
+        return setFailure(errorOut, QStringLiteral("Creator export timed out."));
+    }
+
+    if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0
+        || !QFileInfo::exists(cleanedOut) || QFileInfo(cleanedOut).size() == 0) {
+        QFile::remove(cleanedOut);
+        const QString errMsg = QString::fromUtf8(proc.readAllStandardError()).trimmed();
+        return setFailure(
+            errorOut,
+            errMsg.isEmpty() ? QStringLiteral("FFmpeg failed to export %1.").arg(normalizedMode.toUpper()) : errMsg);
     }
 
     return true;

@@ -104,6 +104,16 @@ private slots:
 
         controller.setVideoZoom(5.0);
         QCOMPARE(controller.videoZoom(), 2.0);
+        controller.setVideoPanX(2.5);
+        QCOMPARE(controller.videoPanX(), 1.0);
+        controller.setVideoPanY(-2.5);
+        QCOMPARE(controller.videoPanY(), -1.0);
+        controller.setDeinterlace(true);
+        QCOMPARE(controller.deinterlace(), true);
+        controller.setToneMapping(QStringLiteral("HABLE"));
+        QCOMPARE(controller.toneMapping(), QStringLiteral("hable"));
+        controller.setToneMapping(QStringLiteral("invalid-curve"));
+        QCOMPARE(controller.toneMapping(), QStringLiteral("auto"));
         controller.rotateClockwise();
         QCOMPARE(controller.videoRotate(), 90);
         controller.rotateClockwise();
@@ -114,6 +124,10 @@ private slots:
         controller.resetVideoStudio();
         QCOMPARE(controller.brightness(), 0);
         QCOMPARE(controller.videoZoom(), 0.0);
+        QCOMPARE(controller.videoPanX(), 0.0);
+        QCOMPARE(controller.videoPanY(), 0.0);
+        QCOMPARE(controller.deinterlace(), false);
+        QCOMPARE(controller.toneMapping(), QStringLiteral("auto"));
         QCOMPARE(controller.videoRotate(), 0);
         QCOMPARE(controller.shaderPreset(), QStringLiteral("none"));
 
@@ -128,6 +142,11 @@ private slots:
         QCOMPARE(controller.replayGainMode(), QStringLiteral("no"));
         controller.setReplayGainMode(QStringLiteral("ALBUM"));
         QCOMPARE(controller.replayGainMode(), QStringLiteral("album"));
+        QVERIFY(!controller.audioDevices().isEmpty());
+        controller.setAudioDevice(QStringLiteral("pulse/custom-sink"));
+        QCOMPARE(controller.activeAudioDevice(), QStringLiteral("pulse/custom-sink"));
+        controller.setAudioDevice(QString{});
+        QCOMPARE(controller.activeAudioDevice(), QStringLiteral("auto"));
         controller.resetAudioStudio();
         QCOMPARE(controller.eqBands().at(0).toDouble(), 0.0);
         QCOMPARE(controller.eqPreset(), QStringLiteral("flat"));
@@ -138,9 +157,23 @@ private slots:
         QCOMPARE(controller.subScale(), 2.5);
         controller.setSubPos(150);
         QCOMPARE(controller.subPos(), 100);
+        controller.setSubFont(QStringLiteral("sans-serif"));
+        QCOMPARE(controller.subFont(), QStringLiteral("sans-serif"));
+        controller.setSubColor(QStringLiteral("#fde047"));
+        QCOMPARE(controller.subColor(), QStringLiteral("#FDE047"));
+        controller.setSubColor(QStringLiteral("not-a-color"));
+        QCOMPARE(controller.subColor(), QStringLiteral("#FFFFFF"));
+        controller.setSubBorderSize(12.0);
+        QCOMPARE(controller.subBorderSize(), 6.0);
+        controller.setSubBackOpacity(2.0);
+        QCOMPARE(controller.subBackOpacity(), 1.0);
         controller.resetSubtitleStudio();
         QCOMPARE(controller.subScale(), 1.0);
         QCOMPARE(controller.subPos(), 100);
+        QVERIFY(controller.subFont().isEmpty());
+        QCOMPARE(controller.subColor(), QStringLiteral("#FFFFFF"));
+        QCOMPARE(controller.subBorderSize(), 2.5);
+        QCOMPARE(controller.subBackOpacity(), 0.0);
     }
 
     void displayTitleSanitization()

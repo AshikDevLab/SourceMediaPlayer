@@ -106,6 +106,8 @@ add_library(smp_media STATIC
     src/media/FfmpegTypes.hpp
     src/media/MediaInspector.hpp
     src/media/MediaInspector.cpp
+    src/media/StreamInspector.hpp
+    src/media/StreamInspector.cpp
     src/media/SubtitleSearchService.hpp
     src/media/SubtitleSearchService.cpp
     src/media/ThumbnailExtractor.hpp
@@ -365,6 +367,16 @@ target_link_libraries(test_library_store PRIVATE
 )
 smp_enable_strict_warnings(test_library_store)
 add_test(NAME test_library_store COMMAND test_library_store)
+
+add_executable(test_stream_inspector
+    tests/test_stream_inspector.cpp
+)
+target_link_libraries(test_stream_inspector PRIVATE
+    smp_media
+    Qt6::Test
+)
+smp_enable_strict_warnings(test_stream_inspector)
+add_test(NAME test_stream_inspector COMMAND test_stream_inspector)
 
 include(GNUInstallDirs)
 

@@ -12,9 +12,12 @@ Popup {
 
     property double startSec: 0.0
     property double endSec: 15.0
+    property string exportMode: "lossless"
+    property int gifWidth: 640
+    property int gifFps: 15
 
     anchors.centerIn: Overlay.overlay
-    width: Math.min(520, parent ? parent.width - 40 : 520)
+    width: Math.min(540, parent ? parent.width - 36 : 540)
     modal: true
     focus: true
     padding: Theme.spaceLg
@@ -31,7 +34,8 @@ Popup {
         outputField.text = clipExporter.suggestOutputPathFor(
             mpvController.currentPath,
             startSec,
-            endSec)
+            endSec,
+            dialog.exportMode)
     }
 
     function openForCurrentMedia() {
@@ -113,7 +117,7 @@ Popup {
                 spacing: 2
 
                 Label {
-                    text: "Lossless Clip Trimmer"
+                    text: "Creator Export Studio"
                     color: Theme.textPrimary
                     font.pixelSize: 16
                     font.weight: Font.DemiBold
@@ -122,7 +126,11 @@ Popup {
                 Label {
                     Layout.fillWidth: true
                     elide: Text.ElideRight
-                    text: "Fast FFmpeg stream copy with zero re-encoding quality loss."
+                    text: dialog.exportMode === "lossless"
+                          ? "Fast lossless stream-copy video clip with zero re-encoding."
+                          : (dialog.exportMode === "gif" || dialog.exportMode === "webp"
+                             ? "Palette-optimized looping animated clip for instant sharing."
+                             : "Extract high-quality audio segment directly from your media.")
                     color: Theme.textSecondary
                     font.pixelSize: 12
                 }
@@ -137,6 +145,77 @@ Popup {
                     dialog.startSec = dialog.mpvController.abLoopA
                     dialog.endSec = dialog.mpvController.abLoopB
                     dialog.clampAndRefreshPath()
+                }
+            }
+        }
+
+        // Export Format Selector
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 4
+
+            Repeater {
+                model: [
+                    { id: "lossless", label: "Lossless Video" },
+                    { id: "gif", label: "GIF" },
+                    { id: "webp", label: "WebP" },
+                    { id: "mp3", label: "MP3" },
+                    { id: "flac", label: "FLAC" }
+                ]
+                delegate: HudButton {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    compact: true
+                    enabled: !dialog.clipExporter.exporting
+                    active: dialog.exportMode === modelData.id
+                    text: modelData.label
+                    onClicked: {
+                        dialog.exportMode = modelData.id
+                        dialog.clampAndRefreshPath()
+                    }
+                }
+            }
+        }
+
+        // GIF / WebP Quality Presets
+        RowLayout {
+            Layout.fillWidth: true
+            visible: dialog.exportMode === "gif" || dialog.exportMode === "webp"
+            spacing: Theme.spaceSm
+
+            Label {
+                text: "Width:"
+                color: Theme.textSecondary
+                font.pixelSize: 11
+            }
+            Repeater {
+                model: [480, 640, 960]
+                delegate: HudButton {
+                    required property int modelData
+                    compact: true
+                    enabled: !dialog.clipExporter.exporting
+                    active: dialog.gifWidth === modelData
+                    text: modelData + "p"
+                    onClicked: dialog.gifWidth = modelData
+                }
+            }
+
+            Item { Layout.fillWidth: true }
+
+            Label {
+                text: "FPS:"
+                color: Theme.textSecondary
+                font.pixelSize: 11
+            }
+            Repeater {
+                model: [12, 15, 24]
+                delegate: HudButton {
+                    required property int modelData
+                    compact: true
+                    enabled: !dialog.clipExporter.exporting
+                    active: dialog.gifFps === modelData
+                    text: String(modelData)
+                    onClicked: dialog.gifFps = modelData
                 }
             }
         }
@@ -320,7 +399,9 @@ Popup {
 
             Label {
                 visible: dialog.clipExporter.exporting
-                text: "Remuxing lossless clip…"
+                text: dialog.exportMode === "lossless"
+                      ? "Remuxing lossless clip…"
+                      : "Encoding " + dialog.exportMode.toUpperCase() + " clip…"
                 color: Theme.textSecondary
                 font.pixelSize: 12
             }
@@ -339,11 +420,14 @@ Popup {
                 enabled: !dialog.clipExporter.exporting && outputField.text.trim().length > 0
                 onClicked: {
                     dialog.syncFieldsToModel()
-                    dialog.clipExporter.startExport(
+                    dialog.clipExporter.startExportEx(
                         dialog.mpvController.currentPath,
                         outputField.text.trim(),
                         dialog.startSec,
-                        dialog.endSec)
+                        dialog.endSec,
+                        dialog.exportMode,
+                        dialog.gifWidth,
+                        dialog.gifFps)
                 }
             }
         }

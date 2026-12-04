@@ -3,6 +3,7 @@
 #include "engine/MpvController.hpp"
 #include "library/PlaylistModel.hpp"
 
+#include <QColor>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
@@ -61,6 +62,23 @@ QString normalizeShaderPreset(const QString &preset)
     return QStringLiteral("none");
 }
 
+QString normalizeToneMapping(const QString &mode)
+{
+    const QString cleaned = mode.trimmed().toLower();
+    if (cleaned == QLatin1String("bt.2446a")
+        || cleaned == QLatin1String("hable")
+        || cleaned == QLatin1String("clip")) {
+        return cleaned;
+    }
+    return QStringLiteral("auto");
+}
+
+QString normalizeHexColor(const QString &color)
+{
+    const QColor parsed(color.trimmed());
+    return parsed.isValid() ? parsed.name(QColor::HexRgb).toUpper() : QStringLiteral("#FFFFFF");
+}
+
 double clampFinite(double val, double lo, double hi, double fallback)
 {
     return std::isfinite(val) ? std::clamp(val, lo, hi) : fallback;
@@ -107,14 +125,28 @@ void SettingsStore::load()
     m_loudnessNorm = settings.value(QStringLiteral("studio/loudnessNorm"), false).toBool();
     m_replayGainMode = normalizeReplayGain(
         settings.value(QStringLiteral("studio/replayGainMode"), QStringLiteral("no")).toString());
+    m_audioDevice = settings.value(QStringLiteral("studio/audioDevice"), QStringLiteral("auto")).toString().trimmed();
+    if (m_audioDevice.isEmpty()) {
+        m_audioDevice = QStringLiteral("auto");
+    }
     m_shaderPreset = normalizeShaderPreset(
         settings.value(QStringLiteral("studio/shaderPreset"), QStringLiteral("none")).toString());
     m_customShaderPath = settings.value(QStringLiteral("studio/customShaderPath")).toString().trimmed();
     m_deband = settings.value(QStringLiteral("studio/deband"), false).toBool();
+    m_deinterlace = settings.value(QStringLiteral("studio/deinterlace"), false).toBool();
+    m_toneMapping = normalizeToneMapping(
+        settings.value(QStringLiteral("studio/toneMapping"), QStringLiteral("auto")).toString());
 
     const double rawSubScale = settings.value(QStringLiteral("studio/subScale"), 1.0).toDouble(&ok);
     m_subScale = ok ? clampFinite(rawSubScale, 0.4, 2.5, 1.0) : 1.0;
     m_subPos = std::clamp(settings.value(QStringLiteral("studio/subPos"), 100).toInt(), 0, 100);
+    m_subFont = settings.value(QStringLiteral("studio/subFont")).toString().trimmed();
+    m_subColor = normalizeHexColor(
+        settings.value(QStringLiteral("studio/subColor"), QStringLiteral("#FFFFFF")).toString());
+    const double rawBorder = settings.value(QStringLiteral("studio/subBorderSize"), 2.5).toDouble(&ok);
+    m_subBorderSize = ok ? clampFinite(rawBorder, 0.0, 6.0, 2.5) : 2.5;
+    const double rawBackOpacity = settings.value(QStringLiteral("studio/subBackOpacity"), 0.0).toDouble(&ok);
+    m_subBackOpacity = ok ? clampFinite(rawBackOpacity, 0.0, 1.0, 0.0) : 0.0;
 
     m_windowWidth = std::clamp(settings.value(QStringLiteral("window/width"), 1280).toInt(), 640, 7680);
     m_windowHeight = std::clamp(settings.value(QStringLiteral("window/height"), 720).toInt(), 360, 4320);
@@ -141,11 +173,18 @@ void SettingsStore::save()
     settings.setValue(QStringLiteral("studio/eqBands"), bandStrings.join(QLatin1Char(',')));
     settings.setValue(QStringLiteral("studio/loudnessNorm"), m_loudnessNorm);
     settings.setValue(QStringLiteral("studio/replayGainMode"), m_replayGainMode);
+    settings.setValue(QStringLiteral("studio/audioDevice"), m_audioDevice);
     settings.setValue(QStringLiteral("studio/shaderPreset"), m_shaderPreset);
     settings.setValue(QStringLiteral("studio/customShaderPath"), m_customShaderPath);
     settings.setValue(QStringLiteral("studio/deband"), m_deband);
+    settings.setValue(QStringLiteral("studio/deinterlace"), m_deinterlace);
+    settings.setValue(QStringLiteral("studio/toneMapping"), m_toneMapping);
     settings.setValue(QStringLiteral("studio/subScale"), m_subScale);
     settings.setValue(QStringLiteral("studio/subPos"), m_subPos);
+    settings.setValue(QStringLiteral("studio/subFont"), m_subFont);
+    settings.setValue(QStringLiteral("studio/subColor"), m_subColor);
+    settings.setValue(QStringLiteral("studio/subBorderSize"), m_subBorderSize);
+    settings.setValue(QStringLiteral("studio/subBackOpacity"), m_subBackOpacity);
 
     settings.setValue(QStringLiteral("window/width"), m_windowWidth);
     settings.setValue(QStringLiteral("window/height"), m_windowHeight);
@@ -169,14 +208,21 @@ void SettingsStore::applyTo(MpvController &mpv, PlaylistModel &playlist) const
 
     mpv.setLoudnessNorm(m_loudnessNorm);
     mpv.setReplayGainMode(m_replayGainMode);
+    mpv.setAudioDevice(m_audioDevice);
     if (m_shaderPreset == QLatin1String("custom") && QFileInfo::exists(m_customShaderPath)) {
         mpv.setCustomShaderPath(m_customShaderPath);
     } else if (m_shaderPreset != QLatin1String("custom")) {
         mpv.setShaderPreset(m_shaderPreset);
     }
     mpv.setDeband(m_deband);
+    mpv.setDeinterlace(m_deinterlace);
+    mpv.setToneMapping(m_toneMapping);
     mpv.setSubScale(m_subScale);
     mpv.setSubPos(m_subPos);
+    mpv.setSubFont(m_subFont);
+    mpv.setSubColor(m_subColor);
+    mpv.setSubBorderSize(m_subBorderSize);
+    mpv.setSubBackOpacity(m_subBackOpacity);
 
     playlist.setRepeatMode(static_cast<PlaylistModel::RepeatMode>(m_repeatMode));
     playlist.setShuffle(m_shuffle);
@@ -200,6 +246,8 @@ void SettingsStore::bindTo(MpvController &mpv, PlaylistModel &playlist)
         m_shaderPreset = mpv.shaderPreset();
         m_customShaderPath = mpv.customShaderPath();
         m_deband = mpv.deband();
+        m_deinterlace = mpv.deinterlace();
+        m_toneMapping = mpv.toneMapping();
         save();
     });
     connect(&mpv, &MpvController::audioStudioChanged, this, [this, &mpv]() {
@@ -212,11 +260,16 @@ void SettingsStore::bindTo(MpvController &mpv, PlaylistModel &playlist)
         }
         m_loudnessNorm = mpv.loudnessNorm();
         m_replayGainMode = mpv.replayGainMode();
+        m_audioDevice = mpv.activeAudioDevice();
         save();
     });
     connect(&mpv, &MpvController::subtitleStudioChanged, this, [this, &mpv]() {
         m_subScale = mpv.subScale();
         m_subPos = mpv.subPos();
+        m_subFont = mpv.subFont();
+        m_subColor = mpv.subColor();
+        m_subBorderSize = mpv.subBorderSize();
+        m_subBackOpacity = mpv.subBackOpacity();
         save();
     });
     connect(&playlist, &PlaylistModel::repeatModeChanged, this, [this, &playlist]() {

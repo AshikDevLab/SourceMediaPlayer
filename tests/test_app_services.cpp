@@ -180,6 +180,13 @@ private slots:
 
             store.setOpenSubtitlesApiKey(QStringLiteral("test-api-key-123"));
             mpv.setCustomShaderPath(shaderPath);
+            mpv.setAudioDevice(QStringLiteral("alsa/hdmi"));
+            mpv.setDeinterlace(true);
+            mpv.setToneMapping(QStringLiteral("bt.2446a"));
+            mpv.setSubFont(QStringLiteral("serif"));
+            mpv.setSubColor(QStringLiteral("#67E8F9"));
+            mpv.setSubBorderSize(4.0);
+            mpv.setSubBackOpacity(0.55);
         }
 
         {
@@ -191,6 +198,20 @@ private slots:
             QCOMPARE(reloaded.openSubtitlesApiKey(), QStringLiteral("test-api-key-123"));
             QCOMPARE(freshMpv.shaderPreset(), QStringLiteral("custom"));
             QCOMPARE(freshMpv.customShaderPath(), shaderPath);
+            QCOMPARE(reloaded.audioDevice(), QStringLiteral("alsa/hdmi"));
+            QCOMPARE(freshMpv.activeAudioDevice(), QStringLiteral("alsa/hdmi"));
+            QCOMPARE(reloaded.deinterlace(), true);
+            QCOMPARE(freshMpv.deinterlace(), true);
+            QCOMPARE(reloaded.toneMapping(), QStringLiteral("bt.2446a"));
+            QCOMPARE(freshMpv.toneMapping(), QStringLiteral("bt.2446a"));
+            QCOMPARE(reloaded.subFont(), QStringLiteral("serif"));
+            QCOMPARE(freshMpv.subFont(), QStringLiteral("serif"));
+            QCOMPARE(reloaded.subColor(), QStringLiteral("#67E8F9"));
+            QCOMPARE(freshMpv.subColor(), QStringLiteral("#67E8F9"));
+            QCOMPARE(reloaded.subBorderSize(), 4.0);
+            QCOMPARE(freshMpv.subBorderSize(), 4.0);
+            QCOMPARE(reloaded.subBackOpacity(), 0.55);
+            QCOMPARE(freshMpv.subBackOpacity(), 0.55);
         }
     }
 };

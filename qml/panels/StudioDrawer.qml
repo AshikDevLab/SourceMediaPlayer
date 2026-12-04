@@ -200,6 +200,24 @@ Rectangle {
                         onMovedValue: v => drawer.mpvController.setVideoZoom(v)
                     }
 
+                    StudioSlider {
+                        label: "Pan X"
+                        from: -1.0; to: 1.0; stepSize: 0.05
+                        value: drawer.mpvController.videoPanX
+                        displayText: (drawer.mpvController.videoPanX >= 0 ? "+" : "")
+                                     + Math.round(drawer.mpvController.videoPanX * 100) + "%"
+                        onMovedValue: v => drawer.mpvController.setVideoPanX(v)
+                    }
+
+                    StudioSlider {
+                        label: "Pan Y"
+                        from: -1.0; to: 1.0; stepSize: 0.05
+                        value: drawer.mpvController.videoPanY
+                        displayText: (drawer.mpvController.videoPanY >= 0 ? "+" : "")
+                                     + Math.round(drawer.mpvController.videoPanY * 100) + "%"
+                        onMovedValue: v => drawer.mpvController.setVideoPanY(v)
+                    }
+
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 6
@@ -237,6 +255,48 @@ Rectangle {
                             focusPolicy: Qt.NoFocus
                             checked: drawer.mpvController.deband
                             onToggled: drawer.mpvController.setDeband(checked)
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Label {
+                            Layout.fillWidth: true
+                            text: "Deinterlace (TV / DVD)"
+                            color: Theme.textPrimary
+                            font.pixelSize: 12
+                        }
+                        Switch {
+                            focusPolicy: Qt.NoFocus
+                            checked: drawer.mpvController.deinterlace
+                            onToggled: drawer.mpvController.setDeinterlace(checked)
+                        }
+                    }
+
+                    Label {
+                        text: "HDR Tone-Mapping"
+                        color: Theme.textSecondary
+                        font.pixelSize: 11
+                        font.weight: Font.Medium
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 4
+                        Repeater {
+                            model: [
+                                { id: "auto", label: "Auto" },
+                                { id: "bt.2446a", label: "BT.2446a" },
+                                { id: "hable", label: "Hable" },
+                                { id: "clip", label: "Clip" }
+                            ]
+                            delegate: PillOption {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                text: modelData.label
+                                selected: drawer.mpvController.toneMapping === modelData.id
+                                onClicked: drawer.mpvController.setToneMapping(modelData.id)
+                            }
                         }
                     }
 
@@ -487,6 +547,124 @@ Rectangle {
                             onClicked: drawer.mpvController.setAudioDelay(0.0)
                         }
                     }
+
+                    SectionDivider {}
+
+                    Label {
+                        text: "Audio Output Device"
+                        color: Theme.textSecondary
+                        font.pixelSize: 11
+                        font.weight: Font.Medium
+                    }
+
+                    ComboBox {
+                        id: audioDeviceCombo
+                        Layout.fillWidth: true
+                        implicitHeight: 34
+                        focusPolicy: Qt.NoFocus
+                        textRole: "label"
+                        valueRole: "id"
+                        model: drawer.mpvController.audioDevices
+
+                        function syncSelectedDevice() {
+                            const target = drawer.mpvController.activeAudioDevice
+                            const idx = indexOfValue(target)
+                            if (idx >= 0 && currentIndex !== idx) {
+                                currentIndex = idx
+                            }
+                        }
+
+                        Component.onCompleted: syncSelectedDevice()
+                        onModelChanged: syncSelectedDevice()
+                        onActivated: {
+                            if (currentValue !== undefined) {
+                                drawer.mpvController.setAudioDevice(String(currentValue))
+                            }
+                        }
+
+                        Connections {
+                            target: drawer.mpvController
+                            function onAudioStudioChanged() {
+                                audioDeviceCombo.syncSelectedDevice()
+                            }
+                        }
+
+                        contentItem: Text {
+                            leftPadding: 10
+                            rightPadding: audioDeviceCombo.indicator.width + 6
+                            text: audioDeviceCombo.displayText
+                            color: Theme.textPrimary
+                            font.pixelSize: 12
+                            verticalAlignment: Text.AlignVCenter
+                            elide: Text.ElideRight
+                        }
+
+                        indicator: Text {
+                            x: audioDeviceCombo.width - width - 10
+                            y: audioDeviceCombo.topPadding + (audioDeviceCombo.availableHeight - height) / 2
+                            text: "▾"
+                            color: Theme.textSecondary
+                            font.pixelSize: 11
+                        }
+
+                        background: Rectangle {
+                            implicitHeight: 34
+                            radius: Theme.radiusControl
+                            color: "#1CFFFFFF"
+                            border.color: (audioDeviceCombo.activeFocus || audioDeviceCombo.popup.visible)
+                                          ? Theme.accent : Theme.borderSubtle
+                            border.width: 1
+                        }
+
+                        delegate: ItemDelegate {
+                            id: deviceDelegate
+                            required property var modelData
+                            required property int index
+
+                            width: audioDeviceCombo.popup.width - 8
+                            height: 32
+                            highlighted: audioDeviceCombo.highlightedIndex === index
+
+                            contentItem: Text {
+                                text: deviceDelegate.modelData.label
+                                color: (deviceDelegate.highlighted || audioDeviceCombo.currentIndex === deviceDelegate.index)
+                                       ? Theme.textPrimary : Theme.textSecondary
+                                font.pixelSize: 12
+                                font.weight: audioDeviceCombo.currentIndex === deviceDelegate.index ? Font.DemiBold : Font.Normal
+                                verticalAlignment: Text.AlignVCenter
+                                elide: Text.ElideRight
+                            }
+
+                            background: Rectangle {
+                                radius: 6
+                                color: deviceDelegate.highlighted
+                                       ? Theme.surfaceHover
+                                       : (audioDeviceCombo.currentIndex === deviceDelegate.index ? Theme.activePill : "transparent")
+                            }
+                        }
+
+                        popup: Popup {
+                            y: audioDeviceCombo.height + 4
+                            width: audioDeviceCombo.width
+                            implicitHeight: Math.min(220, contentItem.implicitHeight + 8)
+                            padding: 4
+
+                            contentItem: ListView {
+                                clip: true
+                                implicitHeight: contentHeight
+                                model: audioDeviceCombo.popup.visible ? audioDeviceCombo.delegateModel : null
+                                currentIndex: audioDeviceCombo.highlightedIndex
+                                ScrollIndicator.vertical: ScrollIndicator {}
+                            }
+
+                            background: Rectangle {
+                                radius: Theme.radiusControl
+                                color: Theme.popupGlass
+                                border.color: Theme.borderGlass
+                                border.width: 1
+                            }
+                        }
+                    }
                 }
             }
 
@@ -620,6 +798,91 @@ Rectangle {
                         value: drawer.mpvController.subPos
                         displayText: drawer.mpvController.subPos + "%"
                         onMovedValue: v => drawer.mpvController.setSubPos(Math.round(v))
+                    }
+
+                    SectionDivider {}
+
+                    Label {
+                        text: "Subtitle Style (Font & Color)"
+                        color: Theme.textSecondary
+                        font.pixelSize: 11
+                        font.weight: Font.Medium
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 4
+                        Repeater {
+                            model: [
+                                { id: "", label: "Default" },
+                                { id: "sans-serif", label: "Sans" },
+                                { id: "serif", label: "Serif" },
+                                { id: "monospace", label: "Mono" }
+                            ]
+                            delegate: PillOption {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                text: modelData.label
+                                selected: drawer.mpvController.subFont === modelData.id
+                                onClicked: drawer.mpvController.setSubFont(modelData.id)
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        Label {
+                            Layout.fillWidth: true
+                            text: "Text Color"
+                            color: Theme.textSecondary
+                            font.pixelSize: 11
+                        }
+
+                        Repeater {
+                            model: [
+                                { hex: "#FFFFFF", label: "White" },
+                                { hex: "#FDE047", label: "Yellow" },
+                                { hex: "#67E8F9", label: "Cyan" },
+                                { hex: "#E2E8F0", label: "Silver" }
+                            ]
+                            delegate: Button {
+                                id: colorSwatch
+                                required property var modelData
+                                readonly property bool isSelected: drawer.mpvController.subColor.toUpperCase() === modelData.hex
+
+                                implicitWidth: 26
+                                implicitHeight: 26
+                                focusPolicy: Qt.NoFocus
+                                ToolTip.visible: hovered
+                                ToolTip.text: modelData.label
+                                onClicked: drawer.mpvController.setSubColor(modelData.hex)
+
+                                background: Rectangle {
+                                    radius: 13
+                                    color: colorSwatch.modelData.hex
+                                    border.width: colorSwatch.isSelected ? 2 : 1
+                                    border.color: colorSwatch.isSelected ? Theme.accent : "#55FFFFFF"
+                                }
+                            }
+                        }
+                    }
+
+                    StudioSlider {
+                        label: "Outline Thickness"
+                        from: 0.0; to: 6.0; stepSize: 0.5
+                        value: drawer.mpvController.subBorderSize
+                        displayText: drawer.mpvController.subBorderSize.toFixed(1) + " px"
+                        onMovedValue: v => drawer.mpvController.setSubBorderSize(v)
+                    }
+
+                    StudioSlider {
+                        label: "Background Box"
+                        from: 0.0; to: 1.0; stepSize: 0.05
+                        value: drawer.mpvController.subBackOpacity
+                        displayText: Math.round(drawer.mpvController.subBackOpacity * 100) + "%"
+                        onMovedValue: v => drawer.mpvController.setSubBackOpacity(v)
                     }
 
                     HudButton {

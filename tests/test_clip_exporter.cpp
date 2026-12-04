@@ -122,6 +122,68 @@ private slots:
         QVERIFY(outMeta.hasAudio);
         QVERIFY(outMeta.durationSec >= 1.0 && outMeta.durationSec <= 3.8);
     }
+
+    void suggestOutputPathAndCreatorModes()
+    {
+        QVERIFY(smp::ClipExporter::suggestOutputPath(
+                    QStringLiteral("/movies/clip.mkv"), 10.0, 25.0, QStringLiteral("lossless"))
+                    .endsWith(QStringLiteral(".mkv")));
+        QVERIFY(smp::ClipExporter::suggestOutputPath(
+                    QStringLiteral("/movies/clip.mkv"), 10.0, 25.0, QStringLiteral("gif"))
+                    .endsWith(QStringLiteral(".gif")));
+        QVERIFY(smp::ClipExporter::suggestOutputPath(
+                    QStringLiteral("/movies/clip.mkv"), 10.0, 25.0, QStringLiteral("webp"))
+                    .endsWith(QStringLiteral(".webp")));
+        QVERIFY(smp::ClipExporter::suggestOutputPath(
+                    QStringLiteral("/movies/clip.mkv"), 10.0, 25.0, QStringLiteral("mp3"))
+                    .endsWith(QStringLiteral(".mp3")));
+        QVERIFY(smp::ClipExporter::suggestOutputPath(
+                    QStringLiteral("/movies/clip.mkv"), 10.0, 25.0, QStringLiteral("flac"))
+                    .endsWith(QStringLiteral(".flac")));
+
+        const QString ffmpegExe = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+        if (ffmpegExe.isEmpty()) {
+            QSKIP("ffmpeg binary not found in PATH");
+        }
+
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QString inputPath = tempDir.path() + QStringLiteral("/source.mp4");
+
+        QProcess proc;
+        proc.start(ffmpegExe, {
+            QStringLiteral("-y"),
+            QStringLiteral("-f"), QStringLiteral("lavfi"),
+            QStringLiteral("-i"), QStringLiteral("testsrc=size=320x180:rate=24:duration=2"),
+            QStringLiteral("-f"), QStringLiteral("lavfi"),
+            QStringLiteral("-i"), QStringLiteral("sine=frequency=440:sample_rate=44100:duration=2"),
+            QStringLiteral("-c:v"), QStringLiteral("mpeg4"),
+            QStringLiteral("-c:a"), QStringLiteral("aac"),
+            inputPath
+        });
+        QVERIFY(proc.waitForFinished(15000));
+        QCOMPARE(proc.exitCode(), 0);
+
+        QString err;
+        const QString gifOut = tempDir.path() + QStringLiteral("/out.gif");
+        QVERIFY2(
+            smp::ClipExporter::exportCreatorClip(
+                inputPath, gifOut, 0.2, 1.4, QStringLiteral("gif"), 320, 12, &err),
+            qPrintable(err));
+        QVERIFY(QFileInfo::exists(gifOut));
+        QVERIFY(QFileInfo(gifOut).size() > 0);
+
+        err.clear();
+        const QString flacOut = tempDir.path() + QStringLiteral("/out.flac");
+        QVERIFY2(
+            smp::ClipExporter::exportCreatorClip(
+                inputPath, flacOut, 0.2, 1.4, QStringLiteral("flac"), 640, 15, &err),
+            qPrintable(err));
+        const smp::MediaMetadata flacMeta = smp::MediaInspector::inspect(flacOut);
+        QVERIFY(flacMeta.valid);
+        QVERIFY(flacMeta.hasAudio);
+        QVERIFY(!flacMeta.hasVideo);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestClipExporter)

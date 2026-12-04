@@ -14,6 +14,7 @@ ApplicationWindow {
     required property ClipExporter clipExporter
     required property SettingsStore settingsStore
     required property HotkeyStore hotkeyStore
+    required property StreamInspector streamInspector
     required property SubtitleSearchService subtitleSearchService
     required property LibraryStore libraryStore
 
@@ -408,7 +409,11 @@ ApplicationWindow {
 
     OpenUrlDialog {
         id: openUrlDialog
-        onUrlSubmitted: url => root.playlistModel.openFromPath(url)
+        streamInspector: root.streamInspector
+        onUrlSubmitted: (url, formatExpr) => {
+            root.mpvController.setYtdlFormat(formatExpr)
+            root.playlistModel.openFromPath(url)
+        }
     }
 
     ClipExportDialog {
@@ -857,7 +862,7 @@ ApplicationWindow {
         }
         MenuItem {
             enabled: root.mpvController.hasMedia && playerHud.isLocalMedia
-            text: "Lossless Clip Trimmer…"
+            text: "Creator Export Studio…"
             onTriggered: clipExportDialog.openForCurrentMedia()
         }
         MenuSeparator {

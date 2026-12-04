@@ -697,7 +697,7 @@ Item {
                         iconSize: 17
                         active: true
                         activeColor: Theme.boostWarning
-                        toolTipText: "Trim A–B Loop Losslessly (Ctrl+E)"
+                        toolTipText: "Creator Export Studio (Ctrl+E)"
                         onClicked: hud.openClipTrimmerRequested()
                     }
 
@@ -903,7 +903,7 @@ Item {
                                     MenuOptionItem {
                                         Layout.fillWidth: true
                                         enabled: hud.mpvController.hasMedia && hud.isLocalMedia
-                                        text: "Lossless Clip Trimmer… (Ctrl+E)"
+                                        text: "Creator Export Studio… (Ctrl+E)"
                                         onClicked: {
                                             openPopup.close()
                                             hud.openClipTrimmerRequested()
