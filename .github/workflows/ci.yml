@@ -41,7 +41,7 @@ jobs:
       - name: Run CTest Suite
         env:
           QT_QPA_PLATFORM: offscreen
-        run: ctest --test-dir build --output-on-failure -V
+        run: ctest --test-dir build --output-on-failure
 
       - name: Build DEB & TGZ Packages
         run: cpack --config build/CPackConfig.cmake -B build/packages
@@ -75,7 +75,7 @@ jobs:
       - name: Run CTest Suite
         env:
           QT_QPA_PLATFORM: offscreen
-        run: ctest --test-dir build --output-on-failure -V
+        run: ctest --test-dir build --output-on-failure
 
   windows:
     name: Windows (MSYS2 UCRT64)
@@ -109,4 +109,11 @@ jobs:
       - name: Run CTest Suite
         env:
           QT_QPA_PLATFORM: offscreen
-        run: ctest --test-dir build --output-on-failure -V
+        run: |
+          ctest --test-dir build --output-on-failure || {
+            for t in test_thumbnail_extractor test_clip_exporter test_app_services; do
+              echo "=== $t ==="
+              ./build/${t}.exe -o -,txt || true
+            done
+            exit 1
+          }

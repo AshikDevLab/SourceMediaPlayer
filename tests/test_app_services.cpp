@@ -12,7 +12,9 @@
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
+#include <atomic>
 #include <clocale>
+#include <thread>
 
 class TestAppServices : public QObject {
     Q_OBJECT
@@ -106,11 +108,16 @@ private slots:
         QSignalSpy spy(&primary, &smp::SingleInstanceGuard::activationRequested);
         QVERIFY(spy.isValid());
 
-        smp::SingleInstanceGuard secondary(serverName);
         const QStringList args{QStringLiteral("/tmp/movie.mkv"), QStringLiteral("/tmp/track.flac")};
-        QVERIFY(secondary.tryForwardToExisting(args));
+        std::atomic<bool> forwarded{false};
+        std::thread clientThread([serverName, args, &forwarded]() {
+            smp::SingleInstanceGuard secondary(serverName);
+            forwarded.store(secondary.tryForwardToExisting(args));
+        });
 
         QTRY_COMPARE_WITH_TIMEOUT(spy.count(), 1, 2000);
+        clientThread.join();
+        QVERIFY(forwarded.load());
         QCOMPARE(spy.takeFirst().at(0).toStringList(), args);
     }
 
