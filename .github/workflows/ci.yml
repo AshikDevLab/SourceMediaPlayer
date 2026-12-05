@@ -109,11 +109,4 @@ jobs:
       - name: Run CTest Suite
         env:
           QT_QPA_PLATFORM: offscreen
-        run: |
-          ctest --test-dir build --output-on-failure || {
-            for t in test_thumbnail_extractor test_clip_exporter test_app_services; do
-              echo "=== $t ==="
-              ./build/${t}.exe -o -,txt || true
-            done
-            exit 1
-          }
+        run: ctest --test-dir build --output-on-failure

@@ -28,7 +28,7 @@ bool isLocalReadableFile(const QString &filePath)
         return false;
     }
     const QUrl url(filePath);
-    if (url.isValid() && !url.scheme().isEmpty() && !url.isLocalFile()) {
+    if (url.isValid() && url.scheme().size() > 1 && !url.isLocalFile()) {
         return false;
     }
     const QFileInfo info(filePath);
