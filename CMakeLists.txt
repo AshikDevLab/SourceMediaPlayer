@@ -5,7 +5,7 @@ project(SourceMediaPlayer VERSION 1.0.0 LANGUAGES CXX)
 set(SMP_APP_NAME "SourceMediaPlayer")
 set(SMP_ORG_NAME "AisDevLab")
 set(SMP_ORG_DOMAIN "aisdevlab.org")
-set(SMP_APP_ID "org.aisdevlab.SourceMediaPlayer")
+set(SMP_APP_ID "org.aisdevlab.SourceMediaPlayer" CACHE STRING "Application desktop/bundle ID")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

@@ -20,11 +20,28 @@
   </description>
   <launchable type="desktop-id">org.aisdevlab.SourceMediaPlayer.desktop</launchable>
   <url type="homepage">https://github.com/AshikDevLab/SourceMediaPlayer</url>
+  <url type="bugtracker">https://github.com/AshikDevLab/SourceMediaPlayer/issues</url>
+  <url type="vcs-browser">https://github.com/AshikDevLab/SourceMediaPlayer</url>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/AshikDevLab/SourceMediaPlayer/main/docs/screenshots/cinema-playback.png</image>
+      <caption>Full-window Adaptive Cinema Glass playback with centered precision HUD</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/AshikDevLab/SourceMediaPlayer/main/docs/screenshots/compact-hud.png</image>
+      <caption>Responsive compact HUD with quick track popups</caption>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1" />
   <provides>
     <binary>sourcemediaplayer</binary>
   </provides>
   <releases>
-    <release version="1.0.0" date="2026-12-04"/>
+    <release version="1.0.0" date="2026-12-04">
+      <description>
+        <p>Initial v1.0.0 flagship release with Adaptive Cinema Glass UI, GPU libmpv playback, Local Cinema Library Hub, Pro Studio Drawer, Audiophile Music Mode, and Creator Export Studio.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-03"/>
   </releases>
 </component>
