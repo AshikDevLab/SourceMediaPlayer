@@ -29,7 +29,3 @@ Thumbs.db
 *.wav
 *.ogg
 *.opus
-
-# Local AI agent rules & workspace guide
-.agents/
-AGENTS.md
