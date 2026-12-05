@@ -1,5 +1,7 @@
 #include "engine/MpvController.hpp"
 
+#include <QDir>
+#include <QTemporaryDir>
 #include <QtTest/QtTest>
 
 #include <clocale>
@@ -210,6 +212,28 @@ private slots:
                 QStringLiteral("Nocturne Op. 9 No. 2"),
                 QStringLiteral("/Music/01 Nocturne.flac")),
             QStringLiteral("Nocturne Op. 9 No. 2"));
+    }
+
+    void openDiscFolderSetsScheme()
+    {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QDir root(tempDir.path());
+        QVERIFY(root.mkpath(QStringLiteral("dvd_disc/VIDEO_TS")));
+        QVERIFY(root.mkpath(QStringLiteral("bd_disc/BDMV")));
+
+        smp::MpvController controller;
+        QVERIFY(controller.rawHandle() != nullptr);
+        QCOMPARE(controller.renderReady(), false);
+
+        controller.openDiscFolder(root.filePath(QStringLiteral("dvd_disc")));
+        QCOMPARE(controller.pendingMedia(), QStringLiteral("dvd://"));
+
+        controller.openDiscFolder(root.filePath(QStringLiteral("bd_disc")));
+        QCOMPARE(controller.pendingMedia(), QStringLiteral("bd://"));
+
+        controller.openDiscFolder(root.filePath(QStringLiteral("bd_disc/BDMV")));
+        QCOMPARE(controller.pendingMedia(), QStringLiteral("bd://"));
     }
 };
 

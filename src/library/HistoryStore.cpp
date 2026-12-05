@@ -387,6 +387,27 @@ QVariantList HistoryStore::recentHistory(int limit) const
     return result;
 }
 
+QString HistoryStore::latestPlayableMedia() const
+{
+    const QVariantList recent = recentHistory(10);
+    for (const QVariant &entry : recent) {
+        const QString path = entry.toMap().value(QStringLiteral("mediaPath")).toString().trimmed();
+        if (path.isEmpty()) {
+            continue;
+        }
+        const QString lower = path.toLower();
+        const bool isStream = lower.startsWith(QLatin1String("http://"))
+            || lower.startsWith(QLatin1String("https://"))
+            || lower.startsWith(QLatin1String("rtsp://"))
+            || lower.startsWith(QLatin1String("rtmp://"))
+            || lower.startsWith(QLatin1String("mms://"));
+        if (isStream || QFileInfo::exists(path)) {
+            return path;
+        }
+    }
+    return {};
+}
+
 bool HistoryStore::removeHistoryEntry(const QString &mediaPath)
 {
     if (!m_db || mediaPath.isEmpty()) {

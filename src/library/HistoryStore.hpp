@@ -51,6 +51,7 @@ public:
         const QString &label = QString());
     Q_INVOKABLE bool removeBookmark(int bookmarkId, const QString &mediaPath);
     [[nodiscard]] Q_INVOKABLE QVariantList recentHistory(int limit = 15) const;
+    [[nodiscard]] Q_INVOKABLE QString latestPlayableMedia() const;
     Q_INVOKABLE bool removeHistoryEntry(const QString &mediaPath);
     Q_INVOKABLE void clearHistory();
 

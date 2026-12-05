@@ -25,7 +25,7 @@ jobs:
             qml6-module-qtquick-controls qml6-module-qtquick-layouts \
             qml6-module-qtquick-window qml6-module-qtquick-effects \
             qml6-module-qtquick-dialogs qml6-module-qtquick-templates \
-            libgl-dev libmpv-dev \
+            libgl-dev libx11-dev libmpv-dev \
             libavformat-dev libavcodec-dev libavutil-dev libswscale-dev \
             libsqlite3-dev libqt6sql6-sqlite ffmpeg
 
@@ -99,14 +99,20 @@ jobs:
             mingw-w64-ucrt-x86_64-ffmpeg
             mingw-w64-ucrt-x86_64-sqlite3
 
-      - name: Build, Test & Archive
+      - name: Build, Test & Package
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build
           ctest --test-dir build --output-on-failure
-          cpack -G ZIP --config build/CPackConfig.cmake -B build/packages
+          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="${VERSION:-1.0.0}"
+          mkdir -p dist build/packages
+          cp build/sourcemediaplayer.exe dist/
+          windeployqt6 --qmldir qml --no-translations dist/sourcemediaplayer.exe
+          ldd dist/sourcemediaplayer.exe | awk '/\/ucrt64\/bin\// {print $3}' | sort -u | xargs -r -I{} cp -u "{}" dist/
+          (cd dist && cmake -E tar cf "../build/packages/sourcemediaplayer-${VERSION}-Windows-x64.zip" --format=zip -- .)
 
       - name: Upload Windows Artifacts
         uses: actions/upload-artifact@v4

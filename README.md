@@ -1,4 +1,8 @@
-# SourceMediaPlayer
+<p align="center">
+  <img src="resources/desktop/org.aisdevlab.SourceMediaPlayer.png" width="128" alt="SourceMediaPlayer Logo" />
+</p>
+
+<h1 align="center">SourceMediaPlayer</h1>
 
 **SourceMediaPlayer** (`org.aisdevlab.SourceMediaPlayer`) by **AisDevLab** is a fast, cross-platform desktop flagship media player built with **C++20**, **Qt 6 (QML)**, **`libmpv`**, and **`FFmpeg`**. It pairs MPV-grade GPU playback with a distraction-free **Adaptive Cinema Glass** interface, a zero-server Local Cinema Library Hub, and built-in creator tools.
 

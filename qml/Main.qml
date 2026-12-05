@@ -172,9 +172,10 @@ ApplicationWindow {
             root.showToast(root.mpvController.paused ? "Paused" : "Playing", false)
             return
         }
-        if (root.recentItems.length > 0 && root.recentItems[0].mediaPath) {
+        const resumable = root.historyStore.latestPlayableMedia()
+        if (resumable.length > 0) {
             root.libraryOpen = false
-            root.playlistModel.openFromPath(root.recentItems[0].mediaPath)
+            root.playlistModel.openFromPath(resumable)
             return
         }
         openFileDialog.open()

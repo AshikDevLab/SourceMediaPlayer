@@ -1,7 +1,9 @@
 #include "library/HistoryStore.hpp"
 
+#include <QFile>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QThread>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QtTest/QtTest>
@@ -112,6 +114,41 @@ private slots:
         QVERIFY(store.removeBookmark(idToRemove, media));
         QCOMPARE(spy.count(), 3);
         QCOMPARE(store.bookmarksFor(media).size(), 1);
+    }
+
+    void latestPlayableMediaSkipsMissingFiles()
+    {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QString existingFile = tempDir.path() + QStringLiteral("/existing.mp4");
+        {
+            QFile f(existingFile);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("data");
+        }
+
+        smp::HistoryStore store(QStringLiteral(":memory:"));
+        QVERIFY(store.isOpen());
+        QVERIFY(store.latestPlayableMedia().isEmpty());
+
+        store.saveProgress(existingFile, QStringLiteral("Existing"), 30.0, 600.0);
+        QThread::sleep(1);
+        store.saveProgress(
+            tempDir.path() + QStringLiteral("/deleted.mkv"),
+            QStringLiteral("Deleted"),
+            45.0,
+            600.0);
+
+        // Most recent deleted entry should be skipped cleanly in favor of the existing file
+        QCOMPARE(store.latestPlayableMedia(), existingFile);
+
+        QThread::sleep(1);
+        const QString streamUrl = QStringLiteral("https://example.com/vod.mp4");
+        store.saveProgress(streamUrl, QStringLiteral("Web VOD"), 20.0, 600.0);
+        QCOMPARE(store.latestPlayableMedia(), streamUrl);
+
+        store.clearHistory();
+        QVERIFY(store.latestPlayableMedia().isEmpty());
     }
 };
 

@@ -499,10 +499,13 @@ void MpvController::openDiscFolder(const QString &folderPath)
     }
 
     const QString absDir = QDir::cleanPath(info.absoluteFilePath());
-    const QString scheme = QDir(absDir).exists(QStringLiteral("BDMV"))
-        ? QStringLiteral("bd://")
-        : QStringLiteral("dvd://");
-    const QString discUri = scheme + absDir;
+    const bool hasBdmvChild = QDir(absDir).exists(QStringLiteral("BDMV"));
+    const bool isBdmvDir = info.fileName().compare(QStringLiteral("BDMV"), Qt::CaseInsensitive) == 0;
+    const bool isBluray = hasBdmvChild || isBdmvDir;
+    const QString devicePath = isBdmvDir ? QDir::cleanPath(info.absolutePath()) : absDir;
+
+    setStringProp(isBluray ? "bluray-device" : "dvd-device", devicePath);
+    const QString discUri = isBluray ? QStringLiteral("bd://") : QStringLiteral("dvd://");
 
     if (!m_renderReady) {
         m_pendingMedia = discUri;

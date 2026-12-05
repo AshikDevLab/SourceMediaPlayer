@@ -92,7 +92,7 @@ int main(int argc, char *argv[])
     QCoreApplication::setOrganizationDomain(QStringLiteral(SMP_ORG_DOMAIN));
     QCoreApplication::setApplicationVersion(QStringLiteral(SMP_APP_VERSION));
     QGuiApplication::setDesktopFileName(QStringLiteral(SMP_APP_ID));
-    app.setWindowIcon(QIcon(QStringLiteral(":/qt/qml/SourceMediaPlayer/icons/app-icon.svg")));
+    app.setWindowIcon(QIcon(QStringLiteral(":/qt/qml/SourceMediaPlayer/icons/app-icon.png")));
 
     QCommandLineParser parser;
     parser.setApplicationDescription(

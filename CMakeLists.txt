@@ -208,8 +208,8 @@ foreach(icon_name IN LISTS SMP_ICON_NAMES)
     list(APPEND SMP_ICON_FILES ${icon_path})
 endforeach()
 
-set_source_files_properties(resources/desktop/org.aisdevlab.SourceMediaPlayer.svg PROPERTIES
-    QT_RESOURCE_ALIAS icons/app-icon.svg)
+set_source_files_properties(resources/desktop/org.aisdevlab.SourceMediaPlayer.png PROPERTIES
+    QT_RESOURCE_ALIAS icons/app-icon.png)
 set_source_files_properties(resources/shaders/cinema_sharpen.glsl PROPERTIES
     QT_RESOURCE_ALIAS shaders/cinema_sharpen.glsl)
 set_source_files_properties(resources/shaders/vivid_detail.glsl PROPERTIES
@@ -237,7 +237,7 @@ qt_add_qml_module(sourcemediaplayer
         qml/views/LibraryView.qml
     RESOURCES
         ${SMP_ICON_FILES}
-        resources/desktop/org.aisdevlab.SourceMediaPlayer.svg
+        resources/desktop/org.aisdevlab.SourceMediaPlayer.png
         resources/shaders/cinema_sharpen.glsl
         resources/shaders/vivid_detail.glsl
 )
@@ -391,9 +391,14 @@ if(UNIX AND NOT APPLE)
     install(FILES resources/desktop/org.aisdevlab.SourceMediaPlayer.desktop
         DESTINATION ${CMAKE_INSTALL_DATADIR}/applications
     )
-    install(FILES resources/desktop/org.aisdevlab.SourceMediaPlayer.svg
-        DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
+    install(FILES resources/desktop/org.aisdevlab.SourceMediaPlayer.png
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/512x512/apps
     )
+    foreach(icon_size IN ITEMS 256 128 64 48)
+        install(FILES resources/desktop/icons/${icon_size}x${icon_size}/org.aisdevlab.SourceMediaPlayer.png
+            DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${icon_size}x${icon_size}/apps
+        )
+    endforeach()
     install(FILES resources/desktop/org.aisdevlab.SourceMediaPlayer.metainfo.xml
         DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo
     )
