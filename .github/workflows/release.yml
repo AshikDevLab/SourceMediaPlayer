@@ -51,30 +51,24 @@ jobs:
           VERSION="${GITHUB_REF_NAME#v}"
           VERSION="${VERSION:-1.0.0}"
           mv build/packages/sourcemediaplayer-*.deb "build/packages/sourcemediaplayer-${VERSION}-${{ matrix.name }}-amd64.deb"
-          if [ "${{ matrix.name }}" = "debian13" ]; then
-            mv build/packages/sourcemediaplayer-*.tar.gz "build/packages/sourcemediaplayer-${VERSION}-linux-amd64.tar.gz"
-          else
-            rm -f build/packages/*.tar.gz
-          fi
+          rm -f build/packages/*.tar.gz
 
       - name: Upload Linux Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: release-linux-${{ matrix.name }}
-          path: |
-            build/packages/*.deb
-            build/packages/*.tar.gz
+          path: build/packages/*.deb
 
   build-macos:
-    name: Build macOS Bundle
+    name: Build macOS DMG
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
       - name: Install dependencies
-        run: brew install qt@6 mpv libarchive ffmpeg sqlite ninja pkg-config
+        run: brew install qt@6 mpv libarchive ffmpeg sqlite ninja pkg-config dylibbundler
 
-      - name: Build, Test & Archive
+      - name: Build, Test & Package DMG
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
@@ -87,19 +81,48 @@ jobs:
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="${QT_PREFIX}"
           cmake --build build
           ctest --test-dir build --output-on-failure
-          cpack -G ZIP --config build/CPackConfig.cmake -B build/packages
+
           VERSION="${GITHUB_REF_NAME#v}"
           VERSION="${VERSION:-1.0.0}"
-          mv build/packages/sourcemediaplayer-*.zip "build/packages/sourcemediaplayer-${VERSION}-macOS-arm64.zip"
+          APP_BUNDLE="build/SourceMediaPlayer.app"
+
+          # Generate native macOS .icns icon from our 512x512 master PNG
+          mkdir -p AppIcon.iconset "${APP_BUNDLE}/Contents/Resources"
+          SRC_PNG="resources/desktop/org.aisdevlab.SourceMediaPlayer.png"
+          sips -z 16 16     "${SRC_PNG}" --out AppIcon.iconset/icon_16x16.png >/dev/null
+          sips -z 32 32     "${SRC_PNG}" --out AppIcon.iconset/icon_16x16@2x.png >/dev/null
+          sips -z 32 32     "${SRC_PNG}" --out AppIcon.iconset/icon_32x32.png >/dev/null
+          sips -z 64 64     "${SRC_PNG}" --out AppIcon.iconset/icon_32x32@2x.png >/dev/null
+          sips -z 128 128   "${SRC_PNG}" --out AppIcon.iconset/icon_128x128.png >/dev/null
+          sips -z 256 256   "${SRC_PNG}" --out AppIcon.iconset/icon_128x128@2x.png >/dev/null
+          sips -z 256 256   "${SRC_PNG}" --out AppIcon.iconset/icon_256x256.png >/dev/null
+          sips -z 512 512   "${SRC_PNG}" --out AppIcon.iconset/icon_256x256@2x.png >/dev/null
+          cp "${SRC_PNG}" AppIcon.iconset/icon_512x512.png
+          iconutil -c icns AppIcon.iconset -o "${APP_BUNDLE}/Contents/Resources/AppIcon.icns"
+
+          # Bundle Qt6 frameworks, QML modules, and Homebrew libraries (mpv, FFmpeg, sqlite3)
+          "${QT_PREFIX}/bin/macdeployqt" "${APP_BUNDLE}" -qmldir=qml
+          dylibbundler -od -b -x "${APP_BUNDLE}/Contents/MacOS/SourceMediaPlayer" \
+            -d "${APP_BUNDLE}/Contents/Frameworks" \
+            -p @executable_path/../Frameworks
+          codesign --force --deep --sign - "${APP_BUNDLE}"
+
+          # Build drag-and-drop macOS .dmg installer
+          mkdir -p dmg_stage build/packages
+          cp -R "${APP_BUNDLE}" dmg_stage/
+          ln -s /Applications dmg_stage/Applications
+          hdiutil create -volname "SourceMediaPlayer ${VERSION}" \
+            -srcfolder dmg_stage -ov -format UDZO \
+            "build/packages/SourceMediaPlayer-${VERSION}-macOS-arm64.dmg"
 
       - name: Upload macOS Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: release-macos
-          path: build/packages/*.zip
+          path: build/packages/*.dmg
 
   build-windows:
-    name: Build Windows Archive
+    name: Build Windows Installer
     runs-on: windows-latest
     defaults:
       run:
@@ -122,7 +145,7 @@ jobs:
             mingw-w64-ucrt-x86_64-ffmpeg
             mingw-w64-ucrt-x86_64-sqlite3
 
-      - name: Build, Test & Package
+      - name: Build, Test & Package Setup.exe
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
@@ -135,13 +158,13 @@ jobs:
           cp build/sourcemediaplayer.exe dist/
           windeployqt6 --qmldir qml --no-translations dist/sourcemediaplayer.exe
           ldd dist/sourcemediaplayer.exe | awk '/\/ucrt64\/bin\// {print $3}' | sort -u | xargs -r -I{} cp -u "{}" dist/
-          (cd dist && cmake -E tar cf "../build/packages/sourcemediaplayer-${VERSION}-Windows-x64.zip" --format=zip -- .)
+          "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" "/DMyAppVersion=${VERSION}" "resources/packaging/windows_installer.iss"
 
       - name: Upload Windows Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: release-windows
-          path: build/packages/*.zip
+          path: build/packages/*.exe
 
   publish:
     name: Publish GitHub Release

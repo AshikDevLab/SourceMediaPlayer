@@ -185,6 +185,21 @@ qt_add_executable(sourcemediaplayer
     src/main.cpp
 )
 
+if(WIN32)
+    target_sources(sourcemediaplayer PRIVATE resources/desktop/windows.rc)
+    set_target_properties(sourcemediaplayer PROPERTIES WIN32_EXECUTABLE TRUE)
+elseif(APPLE)
+    set_target_properties(sourcemediaplayer PROPERTIES
+        MACOSX_BUNDLE TRUE
+        OUTPUT_NAME "SourceMediaPlayer"
+        MACOSX_BUNDLE_BUNDLE_NAME "SourceMediaPlayer"
+        MACOSX_BUNDLE_GUI_IDENTIFIER "${SMP_APP_ID}"
+        MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_ICON_FILE "AppIcon.icns"
+    )
+endif()
+
 set_source_files_properties(qml/Theme.qml PROPERTIES
     QT_QML_SINGLETON_TYPE TRUE
     QT_RESOURCE_ALIAS Theme.qml
