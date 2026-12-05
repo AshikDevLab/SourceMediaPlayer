@@ -26,7 +26,16 @@ if(UNIX AND NOT APPLE)
     find_package(Qt6 6.5 QUIET COMPONENTS DBus)
 endif()
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(MPV REQUIRED IMPORTED_TARGET mpv)
+if(WIN32)
+    find_path(MPV_INCLUDE_DIR mpv/client.h REQUIRED)
+    find_library(MPV_LIBRARY NAMES mpv libmpv REQUIRED)
+    add_library(smp_mpv INTERFACE)
+    target_include_directories(smp_mpv INTERFACE "${MPV_INCLUDE_DIR}")
+    target_link_libraries(smp_mpv INTERFACE "${MPV_LIBRARY}")
+else()
+    pkg_check_modules(MPV REQUIRED IMPORTED_TARGET mpv)
+    add_library(smp_mpv ALIAS PkgConfig::MPV)
+endif()
 pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET
     libavformat
     libavcodec
@@ -67,7 +76,7 @@ target_link_libraries(smp_engine PUBLIC
     Qt6::Gui
     Qt6::Quick
     Qt6::OpenGL
-    PkgConfig::MPV
+    smp_mpv
 )
 
 smp_enable_strict_warnings(smp_engine)
@@ -164,6 +173,10 @@ endif()
 if(X11_FOUND)
     target_compile_definitions(smp_app PUBLIC SMP_HAS_X11=1)
     target_link_libraries(smp_app PRIVATE PkgConfig::X11)
+endif()
+
+if(WIN32)
+    target_link_libraries(smp_app PRIVATE user32)
 endif()
 
 smp_enable_strict_warnings(smp_app)
