@@ -19,7 +19,7 @@
     </p>
   </description>
   <launchable type="desktop-id">org.aisdevlab.SourceMediaPlayer.desktop</launchable>
-  <url type="homepage">https://aisdevlab.org</url>
+  <url type="homepage">https://github.com/AshikDevLab/SourceMediaPlayer</url>
   <provides>
     <binary>sourcemediaplayer</binary>
   </provides>
