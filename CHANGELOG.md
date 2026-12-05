@@ -3,7 +3,7 @@
 All notable changes to **SourceMediaPlayer** are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and Semantic Versioning.
 
-## [1.0.0] — 2026-12-04
+## [1.0.0]
 
 ### Added
 - **Core Playback Engine (`libmpv` + OpenGL FBO)**: Deterministic `renderReady` gating, OpenGL context recovery, selectable decoder mode (`Auto HW` / `HW Copy` / `Software CPU`), DVD / Blu-ray disc folder (`VIDEO_TS` / `BDMV`) & `.iso` playback, frame stepping, A–B loops, speed/volume boost (`0–200%`), and chapter/track navigation.

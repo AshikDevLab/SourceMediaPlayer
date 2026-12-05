@@ -4,7 +4,7 @@
 
 Please **do not** open a public GitHub issue for suspected security vulnerabilities (such as crafted media/demuxer crashes, command injection via URLs/paths, or privilege/sandbox escapes).
 
-Instead, report vulnerabilities privately via GitHub **Private Vulnerability Reporting** ("Report a vulnerability" under the repository's **Security** tab) or email **security@aisdevlab.org** with:
+Instead, report vulnerabilities privately via GitHub **Private Vulnerability Reporting** ("Report a vulnerability" under the repository's **Security** tab) or email **AISDevLab@protonmail.com** with:
 - A clear description of the issue and affected version (e.g., `v1.0.0`)
 - Reproduction steps or a minimal proof-of-concept sample
 - Impact assessment (OS, platform, or codec scope)
