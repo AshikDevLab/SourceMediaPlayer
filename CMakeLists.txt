@@ -231,6 +231,7 @@ set_source_files_properties(resources/shaders/vivid_detail.glsl PROPERTIES
 qt_add_qml_module(sourcemediaplayer
     URI SourceMediaPlayer
     VERSION 1.0
+    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/qml/SourceMediaPlayer"
     QML_FILES
         qml/Theme.qml
         qml/Main.qml

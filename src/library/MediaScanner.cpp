@@ -1,6 +1,5 @@
 #include "library/MediaScanner.hpp"
 
-#include <QCollator>
 #include <QDir>
 #include <QFileInfo>
 #include <QSet>
@@ -59,6 +58,73 @@ const QSet<QString> &networkSchemes()
         QStringLiteral("udp"),  QStringLiteral("ftp")
     };
     return schemes;
+}
+
+bool naturalLess(const QString &a, const QString &b)
+{
+    int ia = 0;
+    int ib = 0;
+    const int na = a.size();
+    const int nb = b.size();
+
+    while (ia < na && ib < nb) {
+        const QChar ca = a.at(ia);
+        const QChar cb = b.at(ib);
+
+        if (ca.isDigit() && cb.isDigit()) {
+            const int startA = ia;
+            const int startB = ib;
+            while (ia < na && a.at(ia).isDigit()) {
+                ++ia;
+            }
+            while (ib < nb && b.at(ib).isDigit()) {
+                ++ib;
+            }
+
+            int sigA = startA;
+            while (sigA < ia && a.at(sigA).digitValue() == 0) {
+                ++sigA;
+            }
+            int sigB = startB;
+            while (sigB < ib && b.at(sigB).digitValue() == 0) {
+                ++sigB;
+            }
+
+            const int lenA = ia - sigA;
+            const int lenB = ib - sigB;
+            if (lenA != lenB) {
+                return lenA < lenB;
+            }
+
+            for (int k = 0; k < lenA; ++k) {
+                const int da = a.at(sigA + k).digitValue();
+                const int db = b.at(sigB + k).digitValue();
+                if (da != db) {
+                    return da < db;
+                }
+            }
+
+            const int rawLenA = ia - startA;
+            const int rawLenB = ib - startB;
+            if (rawLenA != rawLenB) {
+                return rawLenA < rawLenB;
+            }
+            continue;
+        }
+
+        const QChar la = ca.toLower();
+        const QChar lb = cb.toLower();
+        if (la != lb) {
+            return la < lb;
+        }
+        ++ia;
+        ++ib;
+    }
+
+    if (ia != na || ib != nb) {
+        return ia == na;
+    }
+    return a < b;
 }
 
 } // namespace
@@ -134,12 +200,7 @@ QStringList scanDirectory(const QString &dirPath)
         }
     }
 
-    QCollator collator;
-    collator.setNumericMode(true);
-    collator.setCaseSensitivity(Qt::CaseInsensitive);
-    std::sort(files.begin(), files.end(), [&collator](const QString &a, const QString &b) {
-        return collator.compare(a, b) < 0;
-    });
+    std::sort(files.begin(), files.end(), naturalLess);
 
     return files;
 }
