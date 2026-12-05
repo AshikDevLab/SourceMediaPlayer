@@ -322,6 +322,10 @@ MpvController::MpvController(QObject *parent)
         setMpvOption(m_mpv.get(), "scripts", scriptsUtf8.constData());
     }
 
+    if (QGuiApplication::platformName() == QLatin1String("offscreen")) {
+        setMpvOption(m_mpv.get(), "ao", "null");
+    }
+
     if (mpv_initialize(m_mpv.get()) < 0) {
         qWarning("SourceMediaPlayer: failed to initialize mpv_handle");
         m_mpv.reset();
@@ -349,7 +353,9 @@ MpvController::MpvController(QObject *parent)
     observeMpvProp(m_mpv.get(), "ab-loop-a", MPV_FORMAT_DOUBLE, static_cast<std::uint64_t>(ObservedProp::AbLoopA));
     observeMpvProp(m_mpv.get(), "ab-loop-b", MPV_FORMAT_DOUBLE, static_cast<std::uint64_t>(ObservedProp::AbLoopB));
     observeMpvProp(m_mpv.get(), "metadata", MPV_FORMAT_NONE, static_cast<std::uint64_t>(ObservedProp::Metadata));
-    observeMpvProp(m_mpv.get(), "audio-device-list", MPV_FORMAT_NONE, static_cast<std::uint64_t>(ObservedProp::AudioDeviceList));
+    if (QGuiApplication::platformName() != QLatin1String("offscreen")) {
+        observeMpvProp(m_mpv.get(), "audio-device-list", MPV_FORMAT_NONE, static_cast<std::uint64_t>(ObservedProp::AudioDeviceList));
+    }
     observeMpvProp(m_mpv.get(), "audio-device", MPV_FORMAT_STRING, static_cast<std::uint64_t>(ObservedProp::AudioDevice));
 
     refreshAudioDevices();
@@ -2117,6 +2123,18 @@ void MpvController::handlePropertyChange(const mpv_event_property *prop, std::ui
 void MpvController::refreshAudioDevices()
 {
     if (!m_mpv) {
+        return;
+    }
+
+    if (QGuiApplication::platformName() == QLatin1String("offscreen")) {
+        const QVariantList fallback{QVariantMap{
+            {QStringLiteral("id"), QStringLiteral("auto")},
+            {QStringLiteral("label"), QStringLiteral("System Default (Auto)")}
+        }};
+        if (m_audioDevices != fallback) {
+            m_audioDevices = fallback;
+            emit audioDevicesChanged();
+        }
         return;
     }
 

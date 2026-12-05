@@ -10,18 +10,10 @@ permissions:
   contents: write
 
 jobs:
-  build-linux:
-    name: Build Linux Packages (${{ matrix.name }})
+  build-linux-deb:
+    name: Build Linux DEB
     runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: debian13
-            image: debian:trixie
-          - name: ubuntu26.04
-            image: ubuntu:26.04
-    container: ${{ matrix.image }}
+    container: ubuntu:26.04
     steps:
       - uses: actions/checkout@v4
 
@@ -40,8 +32,12 @@ jobs:
             libavformat-dev libavcodec-dev libavutil-dev libswscale-dev \
             libsqlite3-dev libqt6sql6-sqlite ffmpeg
 
-      - name: Build, Test & Package
+      - name: Build, Test & Package DEB
         env:
+          HOME: /tmp
+          XDG_RUNTIME_DIR: /tmp
+          PULSE_SERVER: /nonexistent
+          PIPEWIRE_REMOTE: /nonexistent
           QT_QPA_PLATFORM: offscreen
         run: |
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -50,14 +46,74 @@ jobs:
           cpack --config build/CPackConfig.cmake -B build/packages
           VERSION="${GITHUB_REF_NAME#v}"
           VERSION="${VERSION:-1.0.0}"
-          mv build/packages/sourcemediaplayer-*.deb "build/packages/sourcemediaplayer-${VERSION}-${{ matrix.name }}-amd64.deb"
+          mv build/packages/sourcemediaplayer-*.deb "build/packages/SourceMediaPlayer-${VERSION}-Linux-amd64.deb"
           rm -f build/packages/*.tar.gz
 
-      - name: Upload Linux Artifacts
+      - name: Upload Linux DEB
         uses: actions/upload-artifact@v4
         with:
-          name: release-linux-${{ matrix.name }}
+          name: release-linux-deb
           path: build/packages/*.deb
+
+  build-linux-appimage:
+    name: Build Linux AppImage
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential git file curl ca-certificates qmake6 \
+            cmake ninja-build pkg-config \
+            qt6-base-dev qt6-declarative-dev qt6-wayland \
+            qml6-module-qtquick-controls qml6-module-qtquick-layouts \
+            qml6-module-qtquick-window qml6-module-qtquick-effects \
+            qml6-module-qtquick-dialogs qml6-module-qtquick-templates \
+            libgl-dev libx11-dev libmpv-dev \
+            libavformat-dev libavcodec-dev libavutil-dev libswscale-dev \
+            libsqlite3-dev libqt6sql6-sqlite ffmpeg
+
+      - name: Build, Test & Package AppImage
+        env:
+          HOME: /tmp
+          XDG_RUNTIME_DIR: /tmp
+          PULSE_SERVER: /nonexistent
+          PIPEWIRE_REMOTE: /nonexistent
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+          DESTDIR="${PWD}/AppDir" cmake --install build --prefix /usr
+
+          curl -fsSL -o linuxdeploy-x86_64.AppImage \
+            https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          curl -fsSL -o linuxdeploy-plugin-qt-x86_64.AppImage \
+            https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
+          chmod +x linuxdeploy-x86_64.AppImage linuxdeploy-plugin-qt-x86_64.AppImage
+
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          export QMAKE="$(command -v qmake6)"
+          export QML_SOURCES_PATHS="${PWD}/qml"
+          export NO_STRIP=1
+          ./linuxdeploy-x86_64.AppImage --appdir AppDir --plugin qt --output appimage \
+            --desktop-file AppDir/usr/share/applications/org.aisdevlab.SourceMediaPlayer.desktop \
+            --icon-file resources/desktop/org.aisdevlab.SourceMediaPlayer.png
+
+          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="${VERSION:-1.0.0}"
+          mkdir -p build/packages
+          mv SourceMediaPlayer*.AppImage "build/packages/SourceMediaPlayer-${VERSION}-Linux-x86_64.AppImage"
+
+      - name: Upload Linux AppImage
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-appimage
+          path: build/packages/*.AppImage
 
   build-macos:
     name: Build macOS DMG
@@ -158,7 +214,7 @@ jobs:
           cp build/sourcemediaplayer.exe dist/
           windeployqt6 --qmldir qml --no-translations dist/sourcemediaplayer.exe
           ldd dist/sourcemediaplayer.exe | awk '/\/ucrt64\/bin\// {print $3}' | sort -u | xargs -r -I{} cp -u "{}" dist/
-          "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" "/DMyAppVersion=${VERSION}" "resources/packaging/windows_installer.iss"
+          MSYS2_ARG_CONV_EXCL="*" "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" "/DMyAppVersion=${VERSION}" "resources/packaging/windows_installer.iss"
 
       - name: Upload Windows Artifacts
         uses: actions/upload-artifact@v4
@@ -168,7 +224,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: [ build-linux, build-macos, build-windows ]
+    needs: [ build-linux-deb, build-linux-appimage, build-macos, build-windows ]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
